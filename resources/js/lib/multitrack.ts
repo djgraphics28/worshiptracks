@@ -390,7 +390,11 @@ export function wavOf(buffer: AudioBuffer) {
     const frameBytes = channels.length * 2;
     const bytes = new ArrayBuffer(44 + buffer.length * frameBytes);
     const view = new DataView(bytes);
-    const text = (at: number, value: string) => [...value].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
+    const text = (at: number, value: string) => {
+        for (let i = 0; i < value.length; i++) {
+            view.setUint8(at + i, value.charCodeAt(i));
+        }
+    };
     text(0, 'RIFF');
     view.setUint32(4, 36 + buffer.length * frameBytes, true);
     text(8, 'WAVEfmt ');
