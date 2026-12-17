@@ -83,12 +83,12 @@ async fn only_the_teams_own_browsers_may_keep_its_song_audio(app: Application) -
 
 #[laravel::test]
 async fn only_herd_on_this_computer_may_say_a_request_came_over_https(app: Application) {
-    app.get("/songs")
+    app.get("http://localhost:8000/songs")
         .with_ip([127, 0, 0, 1])
         .header("X-Forwarded-Proto", "https")
         .await
         .assert_redirect_to("https://localhost:8000/login");
-    app.get("/songs")
+    app.get("http://localhost:8000/songs")
         .with_ip([10, 0, 10, 117])
         .header("X-Forwarded-Proto", "https")
         .await
@@ -97,7 +97,7 @@ async fn only_herd_on_this_computer_may_say_a_request_came_over_https(app: Appli
 
 #[laravel::test(app = on_laravel_cloud)]
 async fn on_laravel_cloud_its_load_balancer_says_a_request_came_over_https(app: Application) {
-    app.get("/songs")
+    app.get("http://localhost:8000/songs")
         .with_ip([10, 42, 0, 9])
         .header("X-Forwarded-Proto", "https")
         .await
