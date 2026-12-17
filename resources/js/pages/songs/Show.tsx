@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Player } from '@/components/player/player';
 import { DeleteSongButton } from '@/components/delete-song-button';
 import { SongArt } from '@/components/song-art';
+import { SPLIT_ON_THE_MAC } from '@/components/song-split';
 import { Button } from '@/components/ui';
 import AppLayout from '@/layouts/app-layout';
 import type { KeyVersions, SongChart, SongKey, SongSummary, SplitSummary, Track } from '@/types';
@@ -22,6 +23,8 @@ interface Props {
     keys: SongKey[];
     versions: KeyVersions;
     split: SplitSummary | null;
+    /** Whether this server can split songs: only the church Mac has Demucs. */
+    splitsHere: boolean;
     /** The song this is someone's own version of. */
     original: { id: number; title: string; versionName: string | null } | null;
     /** Team members' own versions of this song. */
@@ -39,6 +42,7 @@ export default function SongShow({
     keys,
     versions,
     split,
+    splitsHere,
     original,
     songVersions,
 }: Props) {
@@ -151,7 +155,7 @@ export default function SongShow({
                 </div>
             </div>
             {split && split.status !== 'split' ? (
-                <SplitStatus songId={song.id} split={split} canManage={canManage} />
+                <SplitStatus songId={song.id} split={split} canManage={canManage} splitsHere={splitsHere} />
             ) : (
                 <>
                     {split?.note ? (
@@ -167,14 +171,24 @@ export default function SongShow({
     );
 }
 
-function SplitStatus({ songId, split, canManage }: { songId: number; split: SplitSummary; canManage: boolean }) {
+function SplitStatus({
+    songId,
+    split,
+    canManage,
+    splitsHere,
+}: {
+    songId: number;
+    split: SplitSummary;
+    canManage: boolean;
+    splitsHere: boolean;
+}) {
     if (split.status === 'failed') {
         return (
             <div className="rounded-2xl border border-danger/40 bg-danger/10 p-6">
                 <p className="flex items-center gap-2 font-display font-semibold text-danger">
                     <AlertTriangle className="size-5" /> Splitting this song didn’t work
                 </p>
-                <p className="mt-2 text-sm text-muted">{split.error}</p>
+                <p className="mt-2 text-sm text-muted">{splitsHere ? split.error : SPLIT_ON_THE_MAC}</p>
                 {canManage ? (
                     <Button
                         tone="outline"

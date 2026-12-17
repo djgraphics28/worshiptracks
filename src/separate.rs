@@ -5,6 +5,7 @@
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use laravel::container::singleton;
 use laravel::model::update;
 use laravel::process::Process;
 use laravel::storage;
@@ -32,9 +33,33 @@ const MAX_SOURCE_BYTES: u64 = 300 * 1024 * 1024;
 static ONE_AT_A_TIME: Semaphore = Semaphore::const_new(1);
 static SPLITS: AtomicU64 = AtomicU64::new(0);
 
+/// What a server without Demucs, like Laravel Cloud, says instead of taking a recording to split.
+pub const SPLIT_ON_THE_MAC: &str =
+    "Splitting runs on the church Mac. Split the song there, then back up and import it here.";
+
 /// The Demucs command. Set DEMUCS_BIN when it isn't in the app's own `.demucs` virtualenv.
 fn demucs() -> String {
     std::env::var("DEMUCS_BIN").unwrap_or_else(|_| ".demucs/bin/demucs".to_owned())
+}
+
+/// Whether this server has Demucs. The church Mac does; Laravel Cloud's small box couldn't run it,
+/// so songs are split on the Mac and imported from its backup.
+pub struct Demucs {
+    pub installed: bool,
+}
+
+/// Looks for the Demucs command once, the first time a page asks, where starting it would look: at
+/// its path, or for a bare name, on the PATH.
+#[singleton]
+async fn find_demucs() -> laravel::Result<Demucs> {
+    let command = demucs();
+    let installed = if command.contains('/') {
+        Path::new(&command).is_file()
+    } else {
+        std::env::var_os("PATH")
+            .is_some_and(|paths| std::env::split_paths(&paths).any(|dir| dir.join(&command).is_file()))
+    };
+    Ok(Demucs { installed })
 }
 
 /// Splits the song's recording into stems, then marks the split done, or failed with the reason.

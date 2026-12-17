@@ -21,11 +21,13 @@ interface Props {
     search: string | null;
     colors: string[];
     canManage: boolean;
+    /** Whether this server can split songs: only the church Mac has Demucs. */
+    splitsHere: boolean;
     /** The songs this user may delete: all of them if their role deletes songs, else their own. */
     deletable: number[];
 }
 
-export default function SongsIndex({ songs, search, colors, canManage, deletable }: Props) {
+export default function SongsIndex({ songs, search, colors, canManage, splitsHere, deletable }: Props) {
     const [query, setQuery] = useState(search ?? '');
     const [creating, setCreating] = useState(false);
     const [importing, setImporting] = useState(false);
@@ -185,7 +187,9 @@ export default function SongsIndex({ songs, search, colors, canManage, deletable
             )}
 
             {canManage ? <SongImport open={importing} onClose={() => setImporting(false)} /> : null}
-            {canManage ? <SongSplit open={splitting} onClose={() => setSplitting(false)} /> : null}
+            {canManage ? (
+                <SongSplit open={splitting} splitsHere={splitsHere} onClose={() => setSplitting(false)} />
+            ) : null}
 
             <Modal open={creating} onClose={() => setCreating(false)} title="New song">
                 <SongForm
