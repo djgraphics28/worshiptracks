@@ -2,12 +2,13 @@ use laravel::http::UploadedFile;
 use laravel::model::{create, update};
 use laravel::prelude::*;
 use laravel::task;
+use laravel::validation::invalid;
 use serde_json::{Value, json};
 
 use crate::http::handlers::songs::blank_to_none;
 use crate::import::{SongDetails, create_song};
 use crate::models::{Membership, SONG_DISK, SPLITTING, Song, SongSplit};
-use crate::separate;
+use crate::separate::{self, Demucs, SPLIT_ON_THE_MAC};
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -31,7 +32,16 @@ pub struct SplitUpload {
 }
 
 /// Adds a song from one finished recording and starts splitting it into stems in the background.
-pub async fn store(membership: Membership, Valid(form): Valid<SplitUpload>) -> laravel::Result<Json<Value>> {
+/// A server without Demucs adds nothing, rather than a song whose split can only fail.
+pub async fn store(
+    membership: Membership,
+    demucs: Inject<Demucs>,
+    Valid(form): Valid<SplitUpload>,
+) -> laravel::Result<Json<Value>> {
+    if !demucs.installed {
+        invalid!(recording => SPLIT_ON_THE_MAC);
+    }
+
     let details = SongDetails {
         title: form.title.trim().to_owned(),
         artist: blank_to_none(form.artist),
@@ -66,12 +76,15 @@ pub async fn store(membership: Membership, Valid(form): Valid<SplitUpload>) -> l
 }
 
 /// Tries a failed split again, from the recording that was kept.
-pub async fn update(song: Song) -> laravel::Result<Redirect> {
+pub async fn update(song: Song, demucs: Inject<Demucs>) -> laravel::Result<Redirect> {
     let Some(mut split) = SongSplit::for_song(song.id).await? else {
         return Err(laravel::abort(404));
     };
     if split.current_status() != crate::models::SPLIT_FAILED {
         return Ok(Redirect::back());
+    }
+    if !demucs.installed {
+        return Ok(Redirect::back().with("error", SPLIT_ON_THE_MAC));
     }
     update!(split {
         status: SPLITTING,

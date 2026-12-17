@@ -7,12 +7,19 @@ import { post } from '@/lib/http';
 const AUDIO = '.mp3,.m4a,.aac,.wav,.flac,.ogg,.aif,.aiff,audio/*';
 const MAX_BYTES = 300 * 1024 * 1024;
 
+/** Said on a server without Demucs, like Laravel Cloud, the same as the server's refusal. */
+export const SPLIT_ON_THE_MAC =
+    'Splitting runs on the church Mac. Split the song there, then back up and import it here.';
+
 interface Preview {
     details: { title: string; artist: string | null; key: string | null; bpm: number | null };
 }
 
-/** Adds a song from one finished recording, split into stems on the server. */
-export function SongSplit({ open, onClose }: { open: boolean; onClose: () => void }) {
+/**
+ * Adds a song from one finished recording, split into stems on the server. A server without Demucs
+ * says where to split instead, before anything is uploaded.
+ */
+export function SongSplit({ open, splitsHere, onClose }: { open: boolean; splitsHere: boolean; onClose: () => void }) {
     const [recording, setRecording] = useState<File | null>(null);
     const [title, setTitle] = useState('');
     const [artist, setArtist] = useState('');
@@ -74,6 +81,19 @@ export function SongSplit({ open, onClose }: { open: boolean; onClose: () => voi
         onClose();
         router.visit(`/songs/${reply.data.id}`);
     };
+
+    if (!splitsHere) {
+        return (
+            <Modal open={open} onClose={onClose} title="Split a song into stems">
+                <div className="space-y-4">
+                    <p className="text-sm text-muted">{SPLIT_ON_THE_MAC}</p>
+                    <div className="flex justify-end">
+                        <Button onClick={onClose}>OK</Button>
+                    </div>
+                </div>
+            </Modal>
+        );
+    }
 
     return (
         <Modal open={open} onClose={close} title="Split a song into stems">

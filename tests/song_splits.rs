@@ -2,9 +2,9 @@ use std::io;
 
 use app::click::{self, Beats};
 use app::models::{SONG_DISK, SPLIT, SPLIT_FAILED, SPLITTING, Song, SongSplit, Track};
-use app::separate;
+use app::separate::{self, Demucs, SPLIT_ON_THE_MAC};
 use laravel::http::client::Attachment;
-use laravel::model::create;
+use laravel::model::{create, update};
 use laravel::process::{self, Invocation};
 use laravel::storage;
 use laravel::testing::prelude::*;
@@ -66,6 +66,7 @@ fn encode(invocation: &Invocation) -> process::FakeResult {
 async fn uploading_a_recording_adds_the_song_and_keeps_the_recording_to_split(app: Application) -> laravel::Result<()> {
     let disk = storage::fake(SONG_DISK)?;
     let _processes = process::fake().with("*", process::result().failed_to_start(io::ErrorKind::NotFound));
+    app.swap(Demucs { installed: true });
 
     app.post("/song-splits")
         .acting_as(&leader().await?)
@@ -145,6 +146,60 @@ async fn a_split_fails_with_a_clear_reason_when_demucs_is_missing(app: Applicati
         .await
         .assert_inertia()
         .equals("songs.0.split.status", SPLIT_FAILED);
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_server_without_demucs_refuses_a_split_and_adds_no_song(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake(SONG_DISK)?;
+    app.swap(Demucs { installed: false });
+    let leader = leader().await?;
+
+    app.get("/songs")
+        .acting_as(&leader)
+        .await
+        .assert_inertia()
+        .equals("splitsHere", false);
+    app.post("/song-splits")
+        .acting_as(&leader)
+        .header("accept", "application/json")
+        .attach(
+            "recording",
+            Attachment::from_data(b"ID3-mp3".to_vec(), "Firm Foundation.mp3"),
+        )
+        .form([("title", "Firm Foundation")])
+        .await
+        .assert_unprocessable()
+        .assert_invalid_messages(&[("recording", SPLIT_ON_THE_MAC)]);
+
+    assert_eq!(Song::query().count().await?, 0);
+    assert_eq!(SongSplit::query().count().await?, 0);
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_server_without_demucs_does_not_try_a_failed_split_again(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake(SONG_DISK)?;
+    let processes = process::fake();
+    app.swap(Demucs { installed: false });
+    let mut split = song_to_split(None).await?;
+    update!(split { status: SPLIT_FAILED }).await?;
+    let leader = leader().await?;
+
+    app.get(format!("/songs/{}", split.song_id))
+        .acting_as(&leader)
+        .await
+        .assert_inertia()
+        .equals("splitsHere", false);
+    app.put(format!("/songs/{}/split", split.song_id))
+        .acting_as(&leader)
+        .await
+        .assert_redirect()
+        .assert_session_has("error", SPLIT_ON_THE_MAC);
+
+    let split = SongSplit::for_song(split.song_id).await?.expect("split");
+    assert_eq!(split.status, SPLIT_FAILED);
+    processes.assert_nothing_ran();
     Ok(())
 }
 

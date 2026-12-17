@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use crate::models::{
     INSTRUMENTS, MANAGE_SONGS, Membership, RECORD, SONG_COLORS, SONG_DISK, Song, SongKey, SongSplit, Track,
 };
+use crate::separate::Demucs;
 
 #[laravel::query]
 pub struct SongSearch {
@@ -32,7 +33,11 @@ pub struct SongForm {
     notes: Option<String>,
 }
 
-pub async fn index(membership: Membership, Query(search): Query<SongSearch>) -> laravel::Result<Page> {
+pub async fn index(
+    membership: Membership,
+    demucs: Inject<Demucs>,
+    Query(search): Query<SongSearch>,
+) -> laravel::Result<Page> {
     let mut query = Song::query()
         .filter(Song::team_id.eq(membership.team.id))
         .order_by(Song::title);
@@ -60,12 +65,13 @@ pub async fn index(membership: Membership, Query(search): Query<SongSearch>) -> 
             search => search.q,
             colors => SONG_COLORS,
             canManage => membership.can(MANAGE_SONGS),
+            splitsHere => demucs.installed,
             deletable => songs.iter().filter(|song| song.can_be_deleted_by(&membership)).map(|song| song.id).collect::<Vec<_>>(),
         },
     ))
 }
 
-pub async fn show(membership: Membership, song: Song) -> laravel::Result<Page> {
+pub async fn show(membership: Membership, demucs: Inject<Demucs>, song: Song) -> laravel::Result<Page> {
     let user = &membership.user;
     let tracks = song.stems().await?;
     let keys = SongKey::for_song(song.id).await?;
@@ -88,6 +94,7 @@ pub async fn show(membership: Membership, song: Song) -> laravel::Result<Page> {
         props! {
             song => song.summary(&tracks),
             split => split.as_ref().map(SongSplit::summary),
+            splitsHere => demucs.installed,
             keys => keys.iter().map(SongKey::summary).collect::<Vec<_>>(),
             versions => SongKey::versions(&keys, &tracks).await?,
             tracks,
