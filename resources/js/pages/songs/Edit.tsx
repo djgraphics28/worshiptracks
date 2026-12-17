@@ -1,6 +1,8 @@
 import { Link, router } from '@inertiajs/react';
 import { ArrowLeft, Check, CloudUpload, LoaderCircle, Play, Trash, TriangleAlert } from 'lucide-react';
 import { useRef, useState, type DragEvent } from 'react';
+import { confirmDialog, deleteVisit } from '@/components/confirm-dialog';
+import { DeleteSongButton } from '@/components/delete-song-button';
 import { SongForm } from '@/components/song-form';
 import { Button, Card, Input, Select } from '@/components/ui';
 import AppLayout, { PageHeader } from '@/layouts/app-layout';
@@ -14,6 +16,8 @@ interface Props {
     tracks: Track[];
     instruments: string[];
     colors: string[];
+    /** Whether the user's role deletes songs, or this is their own version. */
+    canDelete: boolean;
 }
 
 interface Upload {
@@ -24,7 +28,7 @@ interface Upload {
     error?: string;
 }
 
-export default function SongEdit({ song, notes, tracks, instruments, colors }: Props) {
+export default function SongEdit({ song, notes, tracks, instruments, colors, canDelete }: Props) {
     const [uploads, setUploads] = useState<Upload[]>([]);
     const [dragging, setDragging] = useState(false);
     const busy = useRef(false);
@@ -82,7 +86,7 @@ export default function SongEdit({ song, notes, tracks, instruments, colors }: P
         <AppLayout title={`Edit ${song.title}`}>
             <Link
                 href={`/songs/${song.id}`}
-                className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-text"
+                className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted hover:text-text pointer-coarse:mb-1 pointer-coarse:min-h-11"
             >
                 <ArrowLeft className="size-4" /> Back to player
             </Link>
@@ -96,15 +100,7 @@ export default function SongEdit({ song, notes, tracks, instruments, colors }: P
                                 <Play className="size-4 fill-current" /> Open player
                             </Button>
                         </Link>
-                        <Button
-                            tone="danger"
-                            onClick={() => {
-                                if (confirm(`Delete “${song.title}” and all its stems? This cannot be undone.`))
-                                    router.delete(`/songs/${song.id}`);
-                            }}
-                        >
-                            <Trash className="size-4" /> Delete song
-                        </Button>
+                        {canDelete ? <DeleteSongButton song={song} /> : null}
                     </>
                 }
             />
@@ -140,7 +136,7 @@ export default function SongEdit({ song, notes, tracks, instruments, colors }: P
                         onClick={() => inputRef.current?.click()}
                         className={cn(
                             'flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-10 text-center transition',
-                            dragging ? 'border-primary bg-primary/10' : 'border-line bg-panel/60 hover:border-white/20',
+                            dragging ? 'border-primary bg-primary/10' : 'border-line bg-panel/60 hover:border-tint/20',
                         )}
                     >
                         <CloudUpload className="mb-3 size-10 text-primary-2" />
@@ -181,7 +177,7 @@ export default function SongEdit({ song, notes, tracks, instruments, colors }: P
                                     {upload.status === 'failed' ? (
                                         <span className="text-xs text-danger">{upload.error ?? 'Failed'}</span>
                                     ) : (
-                                        <div className="h-1.5 w-32 overflow-hidden rounded-full bg-white/5">
+                                        <div className="h-1.5 w-32 overflow-hidden rounded-full bg-tint/5">
                                             <div
                                                 className="h-full bg-primary transition-all"
                                                 style={{ width: `${upload.progress}%` }}
@@ -262,10 +258,15 @@ function StemRow({ songId, track, instruments }: { songId: number; track: Track;
             <button
                 type="button"
                 className="rounded-lg p-2 text-muted hover:bg-danger/15 hover:text-danger"
-                onClick={() => {
-                    if (confirm(`Remove the ${track.name} stem?`))
-                        router.delete(`/songs/${songId}/tracks/${track.id}`, { preserveScroll: true });
-                }}
+                onClick={() =>
+                    void confirmDialog({
+                        title: `Remove the ${track.name} stem?`,
+                        message: 'Its audio is deleted from the song for the whole team. This can’t be undone.',
+                        confirmLabel: 'Remove stem',
+                        busyLabel: 'Removing…',
+                        action: () => deleteVisit(`/songs/${songId}/tracks/${track.id}`),
+                    })
+                }
                 aria-label={`Remove ${track.name}`}
             >
                 <Trash className="size-4" />

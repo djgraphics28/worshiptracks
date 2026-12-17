@@ -1,13 +1,17 @@
 import { router } from '@inertiajs/react';
 import { AlertTriangle, Check, FileArchive, FolderOpen, LoaderCircle, Upload } from 'lucide-react';
 import { useRef, useState, type InputHTMLAttributes } from 'react';
+import { confirmDialog } from '@/components/confirm-dialog';
 import { Badge, Button, Input, Modal } from '@/components/ui';
 import { post } from '@/lib/http';
 import { cn } from '@/lib/utils';
 
 const AUDIO = /\.(wav|mp3|m4a|ogg|flac|aiff?)$/i;
 const ZIP = /\.zip$/i;
-const MAX_ZIP_BYTES = 1000 * 1024 * 1024;
+/** Songs imported side by side, and a song's stems uploaded side by side. */
+const SONGS_AT_ONCE = 2;
+const STEMS_AT_ONCE = 3;
+const MAX_ZIP_BYTES = 3000 * 1024 * 1024;
 
 /** A song found among the chosen files: a zip, or a folder's files by their path inside it. */
 interface Source {
@@ -56,11 +60,22 @@ export function SongImport({ open, onClose }: { open: boolean; onClose: () => vo
         setProblem(null);
     };
 
-    const close = () => {
-        if (phase === 'importing' && !confirm('Stop importing? Songs already imported stay in the library.')) return;
+    const leave = () => {
         if (phase === 'finished' || phase === 'importing') router.reload({ only: ['songs'] });
         reset();
         onClose();
+    };
+    const close = () => {
+        if (phase !== 'importing') return leave();
+        void confirmDialog({
+            title: 'Stop importing?',
+            message: 'Songs already imported stay in the library. The rest won’t be imported.',
+            confirmLabel: 'Stop importing',
+            cancelLabel: 'Keep importing',
+            tone: 'warning',
+        }).then((stop) => {
+            if (stop) leave();
+        });
     };
 
     const read = async (sources: Source[]) => {
@@ -104,12 +119,15 @@ export function SongImport({ open, onClose }: { open: boolean; onClose: () => vo
 
     const importAll = async () => {
         setPhase('importing');
-        for (const [index, row] of rows.entries()) {
-            if (!row.include) continue;
-            patch(index, { status: 'uploading', progress: 0 });
-            const error = await importRow(row, (change) => patch(index, change));
-            patch(index, error ? { status: 'failed', error } : { status: 'done', progress: 100 });
-        }
+        const chosen = rows.flatMap((row, index) => (row.include ? [{ row, index }] : []));
+        await inParallel(
+            chosen.map(({ row, index }) => async () => {
+                patch(index, { status: 'uploading', progress: 0 });
+                const error = await importRow(row, (change) => patch(index, change));
+                patch(index, error ? { status: 'failed', error } : { status: 'done', progress: 100 });
+            }),
+            SONGS_AT_ONCE,
+        );
         setPhase('finished');
         router.reload({ only: ['songs'] });
     };
@@ -181,7 +199,7 @@ export function SongImport({ open, onClose }: { open: boolean; onClose: () => vo
                               ? 'Importing… keep this window open until it finishes.'
                               : `Imported ${imported} ${imported === 1 ? 'song' : 'songs'}${failed ? `, ${failed} failed` : ''}. Add section markers from each song's page.`}
                     </p>
-                    <div className="max-h-[55vh] overflow-auto rounded-xl border border-line scrollbar-thin">
+                    <div className="max-h-[55dvh] overflow-auto rounded-xl border border-line scrollbar-thin">
                         <table className="w-full min-w-[640px] table-fixed text-sm">
                             <thead className="sticky top-0 bg-panel-2 text-left text-xs text-muted">
                                 <tr>
@@ -339,7 +357,7 @@ function RowStatus({ row }: { row: Row }) {
     if (row.status === 'uploading' || row.status === 'unpacking') {
         return (
             <div className="pt-2">
-                <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
+                <div className="h-1.5 overflow-hidden rounded-full bg-tint/10">
                     <div
                         className="h-full rounded-full bg-primary transition-all"
                         style={{ width: `${row.progress}%` }}
@@ -371,7 +389,7 @@ async function importRow(row: Row, update: (change: Partial<Row>) => void): Prom
     if (row.bpm) form.append('bpm', row.bpm);
 
     if (row.source.zip) {
-        if (row.source.zip.size > MAX_ZIP_BYTES) return 'The zip is over 1 GB. Unzip it and choose the folder instead.';
+        if (row.source.zip.size > MAX_ZIP_BYTES) return 'The zip is over 3 GB. Unzip it and choose the folder instead.';
         form.append('zip', row.source.zip);
         const reply = await post<{ id: number }>('/song-imports', form, (percent) =>
             update(percent >= 100 ? { status: 'unpacking', progress: 100 } : { progress: percent }),
@@ -381,19 +399,36 @@ async function importRow(row: Row, update: (change: Partial<Row>) => void): Prom
 
     const created = await post<{ id: number }>('/song-imports', form);
     if (!created.ok || !created.data) return created.error;
+    const song = created.data.id;
     const files = (row.preview.stems ?? []).flatMap((stem) => row.source.files?.get(stem.file) ?? []);
     const total = files.reduce((sum, file) => sum + file.size, 0) || 1;
-    let sent = 0;
-    for (const file of files) {
-        const stem = new FormData();
-        stem.append('file', file);
-        const reply = await post(`/songs/${created.data.id}/tracks`, stem, (percent) =>
-            update({ progress: ((sent + (file.size * percent) / 100) / total) * 100 }),
-        );
-        if (!reply.ok) return `${file.name}: ${reply.error}`;
-        sent += file.size;
-    }
-    return null;
+    const sent = files.map(() => 0);
+    const report = () => update({ progress: (sent.reduce((sum, bytes) => sum + bytes, 0) / total) * 100 });
+    let failure: string | null = null;
+    await inParallel(
+        files.map((file, position) => async () => {
+            if (failure) return;
+            const stem = new FormData();
+            stem.append('file', file);
+            stem.append('position', String(position));
+            const reply = await post(`/songs/${song}/tracks`, stem, (percent) => {
+                sent[position] = (file.size * percent) / 100;
+                report();
+            });
+            if (!reply.ok) failure ??= `${file.name}: ${reply.error}`;
+        }),
+        STEMS_AT_ONCE,
+    );
+    return failure;
+}
+
+/** Runs `tasks` with at most `limit` going at once, each starting as soon as another finishes. */
+async function inParallel(tasks: (() => Promise<void>)[], limit: number) {
+    let next = 0;
+    const worker = async () => {
+        while (next < tasks.length) await tasks[next++]();
+    };
+    await Promise.all(Array.from({ length: Math.min(limit, tasks.length) }, worker));
 }
 
 function withoutZip(name: string) {

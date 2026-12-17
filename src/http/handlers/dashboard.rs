@@ -1,13 +1,13 @@
 use laravel::inertia::{self, Page, props};
-use laravel::prelude::*;
 use serde_json::json;
 
 use crate::http::handlers::setlists::songs_of;
-use crate::models::{Setlist, Song, Track, User};
+use crate::models::{MANAGE_SETLISTS, MANAGE_SONGS, Membership, Setlist, Song, TeamMember, Track};
 
-pub async fn show(Authenticated(user): Authenticated<User>) -> laravel::Result<Page> {
+pub async fn show(membership: Membership) -> laravel::Result<Page> {
+    let team = membership.team.id;
     let next = Setlist::query()
-        .filter(Setlist::service_on.ge(laravel::time::today()))
+        .filter(Setlist::team_id.eq(team) & Setlist::service_on.ge(laravel::time::today()))
         .order_by(Setlist::service_on)
         .order_by(Setlist::id)
         .first()
@@ -32,7 +32,12 @@ pub async fn show(Authenticated(user): Authenticated<User>) -> laravel::Result<P
         }
         None => None,
     };
-    let recent = Song::query().order_by(Song::updated_at.desc()).limit(6).get().await?;
+    let recent = Song::query()
+        .filter(Song::team_id.eq(team))
+        .order_by(Song::updated_at.desc())
+        .limit(6)
+        .get()
+        .await?;
     let ids: Vec<u64> = recent.iter().map(|song| song.id).collect();
     let mut tracks = Track::for_songs(&ids).await?;
     let recent: Vec<_> = recent
@@ -46,12 +51,18 @@ pub async fn show(Authenticated(user): Authenticated<User>) -> laravel::Result<P
             next,
             recent,
             stats => json!({
-                "songs": Song::query().count().await?,
-                "stems": Track::query().count().await?,
-                "setlists": Setlist::query().count().await?,
-                "team": User::query().count().await?,
+                "songs": Song::query().filter(Song::team_id.eq(team)).count().await?,
+                "stems": laravel::db::query!(
+                    "SELECT COUNT(*) FROM tracks WHERE song_id IN (SELECT id FROM songs WHERE team_id = {team})"
+                )
+                .scalar::<i64>()
+                .await?
+                .unwrap_or(0),
+                "setlists": Setlist::query().filter(Setlist::team_id.eq(team)).count().await?,
+                "team": TeamMember::query().filter(TeamMember::team_id.eq(team)).count().await?,
             }),
-            canManage => user.is_admin(),
+            canManage => membership.can(MANAGE_SONGS),
+            canPlan => membership.can(MANAGE_SETLISTS),
         },
     ))
 }

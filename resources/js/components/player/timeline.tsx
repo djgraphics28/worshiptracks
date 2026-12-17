@@ -64,7 +64,7 @@ export function Timeline({ duration, sections, peaks, color, activeSection, loop
 
     return (
         <div className="space-y-2">
-            <div className="flex h-9 gap-1">
+            <div className="flex h-9 gap-1 pointer-coarse:h-11">
                 {sections.length === 0 ? (
                     <div className="flex flex-1 items-center rounded-lg border border-dashed border-line px-3 text-xs text-dim">
                         No section markers yet
@@ -82,13 +82,13 @@ export function Timeline({ duration, sections, peaks, color, activeSection, loop
                                 onClick={() => onSeek(section.time)}
                                 className={cn(
                                     'relative min-w-0 overflow-hidden rounded-lg px-2 text-left text-[11px] font-bold tracking-wide uppercase transition',
-                                    active ? 'text-white' : 'text-white/70 hover:text-white',
+                                    active ? 'text-white' : 'text-text/70 hover:text-text',
                                 )}
                                 style={{
                                     width: `${width}%`,
                                     background: active ? tint : `${tint}33`,
                                     boxShadow: active ? `0 0 20px ${tint}66` : undefined,
-                                    outline: loopSection === index ? '2px solid #fbbf24' : undefined,
+                                    outline: loopSection === index ? '2px solid var(--color-gold)' : undefined,
                                 }}
                                 title={`${section.name} · ${formatTime(section.time)} (press ${index + 1})`}
                             >
@@ -103,20 +103,20 @@ export function Timeline({ duration, sections, peaks, color, activeSection, loop
             </div>
 
             <div
-                className="relative h-20 cursor-pointer overflow-hidden rounded-xl border border-line bg-black/40"
+                className="relative h-20 cursor-pointer overflow-hidden rounded-xl border border-line bg-black/40 light:bg-tint/5"
                 onClick={seekFrom}
             >
                 {sections.map((section, index) => (
                     <div
                         key={index}
-                        className="absolute inset-y-0 w-px bg-white/15"
+                        className="absolute inset-y-0 w-px bg-tint/15"
                         style={{ left: `${duration > 0 ? (section.time / duration) * 100 : 0}%` }}
                     />
                 ))}
                 {peaks ? (
                     <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
                 ) : (
-                    <div className="absolute inset-0 animate-pulse bg-white/[0.03]" />
+                    <div className="absolute inset-0 animate-pulse bg-tint/[0.03]" />
                 )}
                 <div
                     ref={playheadRef}

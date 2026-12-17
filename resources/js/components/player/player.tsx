@@ -1,8 +1,9 @@
-import { router } from '@inertiajs/react';
+import { Link, router } from '@inertiajs/react';
 import {
     Columns3,
     Flag,
     LoaderCircle,
+    Mic,
     Rows3,
     Pause,
     Play,
@@ -15,19 +16,23 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
+import { ClickArt } from '@/components/click/click-art';
 import { SongArt } from '@/components/song-art';
 import { Badge, Button } from '@/components/ui';
 import { bandParts, instrument, isCue } from '@/lib/instruments';
-import { faderGain, type Multitrack } from '@/lib/multitrack';
+import { faderGain, wavOf, type Multitrack } from '@/lib/multitrack';
 import * as nowPlaying from '@/lib/now-playing';
 import type { Mix, Session } from '@/lib/now-playing';
 import { cn, formatTime } from '@/lib/utils';
-import type { KeyVersions, SongKey, SongSummary, Track } from '@/types';
+import type { KeyVersions, SongChart, SongKey, SongSummary, Track } from '@/types';
 import { BandPanel } from './band-panel';
 import { ChannelStrip, type ChannelMix } from './channel-strip';
 import { KeyPicker } from './key-picker';
-import { ORIGINAL_TEMPO, versionId } from '@/lib/keys';
+import { ORIGINAL_TEMPO, keyName, tempoName, versionId } from '@/lib/keys';
+import { ExportMenu } from './export-menu';
+import { ChartPanel } from './chart-editor';
 import { MarkerEditor } from './marker-editor';
+import { MuteGroups } from './mute-groups';
 import { StemWave } from './stem-wave';
 import { Timeline } from './timeline';
 import { TrackLanes } from './track-lanes';
@@ -41,6 +46,8 @@ interface Props {
     /** Band parts the tracks should cover. Leave out to start with every stem playing (rehearsal). */
     covered?: string[];
     canManage?: boolean;
+    /** Shows the recorder, for the song page of someone who may change the song. */
+    canRecord?: boolean;
     autoplay?: boolean;
     onEnded?: () => void;
     aside?: ReactNode;
@@ -53,6 +60,10 @@ interface Props {
     tempo?: number;
     /** The page props holding `keys` and `versions`, refreshed while a version is preparing. */
     reloadOnly?: string[];
+    /** The song's chords and lyrics, shown following the music. */
+    chart?: SongChart | null;
+    /** The setlist item this plays, in service mode, so Live knows what comes next. */
+    entryId?: number;
 }
 
 interface Version {
@@ -138,11 +149,14 @@ function LoadedPlayer({
     tracks,
     covered,
     canManage = false,
+    canRecord = false,
     autoplay = false,
     onEnded,
     aside,
     keys = [],
     reloadOnly = ['keys', 'versions'],
+    chart = null,
+    entryId,
     semitones,
     tempo,
     onVersionChange,
@@ -175,9 +189,13 @@ function LoadedPlayer({
             ? 'horizontal'
             : 'vertical',
     );
-    const [mix, setMix] = useState<Mix>(
-        () => saved?.mix ?? initialMix(tracks, covered ? new Set(covered) : new Set(parts)),
-    );
+    // A stem added since the mix was saved (uploaded or recorded) starts at its own defaults.
+    const [mix, setMix] = useState<Mix>(() => ({
+        ...initialMix(tracks, covered ? new Set(covered) : new Set(parts)),
+        ...Object.fromEntries(
+            tracks.flatMap((track) => (saved?.mix[track.id] ? [[track.id, saved.mix[track.id]]] : [])),
+        ),
+    }));
 
     const sections = song.sections;
     const activeSection = sections.reduce((active, section, index) => (position >= section.time ? index : active), -1);
@@ -196,8 +214,14 @@ function LoadedPlayer({
 
     useEffect(() => {
         const href = window.location.pathname;
-        const attached = nowPlaying.attach(song, tracks, href, { mix, master, split, loopSection }, (engine) =>
-            combinedPeaks(engine, tracks),
+        const attached = nowPlaying.attach(
+            song,
+            tracks,
+            { semitones, tempo },
+            href,
+            { mix, master, split, loopSection },
+            (engine) => combinedPeaks(engine, tracks),
+            entryId ?? null,
         );
         sessionRef.current = attached;
         engineRef.current = attached.engine;
@@ -231,18 +255,54 @@ function LoadedPlayer({
         nowPlaying.remember(song.id, settings);
     }, [mix, master, split, loopSection, song.id]);
 
-    useEffect(() => {
-        const engine = engineRef.current;
-        if (!engine) return;
+    const levels = useMemo(() => {
+        const levels = new Map<number, { gain: number; pan: number }>();
         for (const track of tracks) {
             const channel = mix[track.id];
             if (!channel) continue;
             const audible = !channel.mute && (!anySolo || channel.solo);
-            engine.setGain(track.id, audible ? faderGain(channel.volume) : 0);
-            const pan = split ? (isCue(track.instrument) ? -1 : 1) : channel.pan / 100;
-            engine.setPan(track.id, pan);
+            levels.set(track.id, {
+                gain: audible ? faderGain(channel.volume) : 0,
+                pan: split ? (isCue(track.instrument) ? -1 : 1) : channel.pan / 100,
+            });
         }
-    }, [mix, anySolo, split, tracks, ready]);
+        return levels;
+    }, [mix, anySolo, split, tracks]);
+
+    useEffect(() => {
+        const engine = engineRef.current;
+        if (!engine) return;
+        for (const [id, level] of levels) {
+            engine.setGain(id, level.gain);
+            engine.setPan(id, level.pan);
+        }
+    }, [levels, ready]);
+
+    const version =
+        semitones !== 0 || tempo !== ORIGINAL_TEMPO
+            ? [
+                  semitones !== 0 ? `Key ${keyName(song.key, semitones)}` : null,
+                  tempo !== ORIGINAL_TEMPO ? tempoName(song.bpm, tempo) : null,
+              ]
+                  .filter(Boolean)
+                  .join(' · ')
+            : null;
+    const mixLabel = useMemo(() => {
+        const audible = (track: Track) => (levels.get(track.id)?.gain ?? 0) > 0;
+        const names = (list: Track[]) =>
+            [...new Set(list.map((track) => instrument(track.instrument).label))].join(', ');
+        const music = tracks.filter((track) => !isCue(track.instrument));
+        const silent = music.filter((track) => !audible(track));
+        const playing = music.filter(audible);
+        const parts: string[] = [];
+        if (silent.length > 0 && playing.length > 0) {
+            parts.push(playing.length < silent.length ? `Only ${names(playing)}` : `No ${names(silent)}`);
+        }
+        if (tracks.some((track) => isCue(track.instrument) && audible(track))) parts.push('with click');
+        if (split) parts.push('in-ear split');
+        if (version) parts.push(version);
+        return parts.join(', ').slice(0, 120);
+    }, [levels, tracks, split, version]);
 
     useEffect(() => engineRef.current?.setMaster(faderGain(master)), [master, ready]);
 
@@ -395,6 +455,13 @@ function LoadedPlayer({
             <div className="rounded-2xl border border-dashed border-line p-10 text-center text-muted">
                 This song has no stems yet.
                 {canManage ? ' Open “Edit song” to upload them.' : ' Ask a worship leader to upload them.'}
+                {canRecord ? (
+                    <div className="mt-4">
+                        <Link href={`/studio/${song.id}`} className="font-semibold text-primary-2 hover:underline">
+                            Or record it yourselves in the Studio
+                        </Link>
+                    </div>
+                ) : null}
             </div>
         );
     }
@@ -418,7 +485,7 @@ function LoadedPlayer({
                             className={cn(
                                 'flex size-16 items-center justify-center rounded-full text-white shadow-xl transition disabled:opacity-40',
                                 playing
-                                    ? 'bg-live text-black shadow-live/30'
+                                    ? 'bg-live text-on-accent shadow-live/30'
                                     : 'bg-primary shadow-primary/40 hover:scale-105',
                             )}
                             aria-label={playing ? 'Pause (space)' : 'Play (space)'}
@@ -440,7 +507,7 @@ function LoadedPlayer({
                         </TransportButton>
                     </div>
 
-                    <div className="min-w-[150px] rounded-xl bg-black/50 px-4 py-2 font-mono">
+                    <div className="min-w-[150px] rounded-xl bg-black/50 px-4 py-2 font-mono light:bg-tint/5">
                         <div className="text-2xl leading-none font-medium tabular-nums">
                             {formatTime(position)}
                             <span className="text-base text-dim"> / {formatTime(duration)}</span>
@@ -466,6 +533,15 @@ function LoadedPlayer({
                     </div>
 
                     <div className="ml-auto flex flex-wrap items-center gap-2">
+                        {canRecord ? (
+                            <Link
+                                href={`/studio/${song.id}`}
+                                className="flex h-10 items-center gap-2 rounded-xl bg-tint/5 px-3 text-sm font-semibold text-muted transition hover:text-text pointer-coarse:h-11"
+                                title="Record your own parts in the Studio"
+                            >
+                                <Mic className="size-4 text-danger" /> Open in Studio
+                            </Link>
+                        ) : null}
                         <button
                             type="button"
                             onClick={() =>
@@ -474,15 +550,31 @@ function LoadedPlayer({
                             disabled={!ready || sections.length === 0}
                             className={cn(
                                 'flex h-10 items-center gap-2 rounded-xl px-3 text-sm font-semibold transition disabled:opacity-40',
-                                loopSection !== null ? 'bg-gold text-black' : 'bg-white/5 text-muted hover:text-text',
+                                loopSection !== null
+                                    ? 'bg-gold text-on-accent'
+                                    : 'bg-tint/5 text-muted hover:text-text',
                             )}
                             title="Loop the current section (L)"
                         >
                             <Repeat className="size-4" />
                             {loopSection !== null ? `Looping ${sections[loopSection]?.name}` : 'Loop section'}
                         </button>
+                        <ExportMenu
+                            songId={song.id}
+                            ready={ready}
+                            label={mixLabel}
+                            version={version}
+                            semitones={semitones}
+                            tempo={tempo}
+                            canManage={canManage}
+                            render={async () => {
+                                const engine = engineRef.current;
+                                if (!engine) throw new Error('The stems are not loaded.');
+                                return wavOf(await engine.renderMix(levels, faderGain(master)));
+                            }}
+                        />
                         <label
-                            className="flex h-10 items-center gap-2 rounded-xl bg-white/5 px-3"
+                            className="flex h-10 items-center gap-2 rounded-xl bg-tint/5 px-3 pointer-coarse:h-11"
                             title="Master volume"
                         >
                             <Volume2 className="size-4 text-muted" />
@@ -511,7 +603,7 @@ function LoadedPlayer({
                                     {loading.loaded}/{loading.total}
                                 </span>
                             </div>
-                            <div className="h-1.5 overflow-hidden rounded-full bg-white/5">
+                            <div className="h-1.5 overflow-hidden rounded-full bg-tint/5">
                                 <div
                                     className="h-full rounded-full bg-primary transition-all"
                                     style={{ width: `${(loading.loaded / Math.max(1, loading.total)) * 100}%` }}
@@ -531,6 +623,18 @@ function LoadedPlayer({
                     />
                 </div>
             </div>
+
+            <ChartPanel
+                songId={song.id}
+                chart={chart}
+                sections={sections}
+                semitones={semitones}
+                tempo={tempo}
+                songKey={song.key}
+                canManage={canManage}
+                position={() => engineRef.current?.position ?? 0}
+                onSeek={seek}
+            />
 
             <div className="grid gap-4 xl:grid-cols-[1fr_auto]">
                 <BandPanel
@@ -555,7 +659,7 @@ function LoadedPlayer({
                 />
             ) : null}
 
-            <div className="rounded-2xl border border-line bg-black/30 p-3">
+            <div className="rounded-2xl border border-line bg-black/30 p-3 light:bg-tint/[0.03]">
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2 px-1">
                     <div className="flex flex-wrap items-center gap-3">
                         <h3 className="font-display font-semibold">
@@ -564,7 +668,7 @@ function LoadedPlayer({
                                 {tracks.length} stems · M mute · S solo · double-click resets
                             </span>
                         </h3>
-                        <div className="flex rounded-lg bg-white/5 p-0.5" role="group" aria-label="Track view">
+                        <div className="flex rounded-lg bg-tint/5 p-0.5" role="group" aria-label="Track view">
                             {(
                                 [
                                     ['vertical', 'Vertical', Columns3],
@@ -585,6 +689,17 @@ function LoadedPlayer({
                                 </button>
                             ))}
                         </div>
+                        <MuteGroups
+                            tracks={tracks}
+                            muted={(id) => mix[id]?.mute ?? false}
+                            onMute={(ids, mute) =>
+                                setMix((current) => {
+                                    const next = { ...current };
+                                    for (const id of ids) next[id] = { ...next[id], mute };
+                                    return next;
+                                })
+                            }
+                        />
                     </div>
                     {canManage ? (
                         <div className="flex gap-2">
@@ -597,7 +712,7 @@ function LoadedPlayer({
                                         ? 'Switch back to the original tempo to edit markers'
                                         : undefined
                                 }
-                                className="flex items-center gap-1.5 rounded-lg bg-white/5 px-3 py-1.5 text-xs font-semibold text-muted hover:text-text disabled:opacity-40"
+                                className="flex items-center gap-1.5 rounded-lg bg-tint/5 px-3 py-1.5 text-xs font-semibold text-muted hover:text-text disabled:opacity-40"
                             >
                                 <Flag className="size-3.5" /> Edit markers
                             </button>
@@ -607,7 +722,7 @@ function LoadedPlayer({
                                     saveDefaultMix();
                                     toast.message('Saving this mix as the default for everyone…');
                                 }}
-                                className="flex items-center gap-1.5 rounded-lg bg-white/5 px-3 py-1.5 text-xs font-semibold text-muted hover:text-text"
+                                className="flex items-center gap-1.5 rounded-lg bg-tint/5 px-3 py-1.5 text-xs font-semibold text-muted hover:text-text"
                             >
                                 <Save className="size-3.5" /> Save as default mix
                             </button>
@@ -682,7 +797,7 @@ function TransportButton({
             type="button"
             onClick={onClick}
             disabled={disabled}
-            className="flex size-11 items-center justify-center rounded-full bg-white/5 text-text transition hover:bg-white/10 disabled:opacity-40"
+            className="flex size-11 items-center justify-center rounded-full bg-tint/5 text-text transition hover:bg-tint/10 disabled:opacity-40"
             aria-label={label}
             title={label}
         >
@@ -691,19 +806,32 @@ function TransportButton({
     );
 }
 
-function PlayingElsewhere({ session, onLoad }: { session: Session; onLoad: () => void }) {
+/** Something else plays from another page: loading here would stop it, so it asks first. */
+export function PlayingElsewhere({
+    session,
+    onLoad,
+    noun = 'song',
+}: {
+    session: Session;
+    onLoad: () => void;
+    noun?: 'song' | 'click track';
+}) {
     return (
         <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-live/30 bg-live/5 p-5">
-            <SongArt title={session.song.title} color={session.song.color} className="size-14 text-lg" />
+            {session.click ? (
+                <ClickArt className="size-14" />
+            ) : (
+                <SongArt title={session.song.title} color={session.song.color} className="size-14 text-lg" />
+            )}
             <div className="min-w-0 flex-1">
                 <p className="text-xs font-bold tracking-wider text-live uppercase">Now playing</p>
                 <p className="truncate font-display text-lg font-semibold">{session.song.title}</p>
                 <p className="text-sm text-muted">
-                    Loading this song stops the one that is playing. It's still in the bar at the bottom.
+                    Loading this {noun} stops what is playing. It's still in the bar at the bottom.
                 </p>
             </div>
             <Button onClick={onLoad}>
-                <Square className="size-4 fill-current" /> Stop it and load this song
+                <Square className="size-4 fill-current" /> Stop it and load this {noun}
             </Button>
         </div>
     );

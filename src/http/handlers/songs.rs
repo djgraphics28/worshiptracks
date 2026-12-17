@@ -4,7 +4,9 @@ use laravel::prelude::*;
 use laravel::storage;
 use serde_json::{Value, json};
 
-use crate::models::{INSTRUMENTS, SONG_COLORS, Song, SongKey, Track, User};
+use crate::models::{
+    INSTRUMENTS, MANAGE_SONGS, Membership, RECORD, SONG_COLORS, SONG_DISK, Song, SongKey, SongSplit, Track,
+};
 
 #[laravel::query]
 pub struct SongSearch {
@@ -30,8 +32,10 @@ pub struct SongForm {
     notes: Option<String>,
 }
 
-pub async fn index(user: Authenticated<User>, Query(search): Query<SongSearch>) -> laravel::Result<Page> {
-    let mut query = Song::query().order_by(Song::title);
+pub async fn index(membership: Membership, Query(search): Query<SongSearch>) -> laravel::Result<Page> {
+    let mut query = Song::query()
+        .filter(Song::team_id.eq(membership.team.id))
+        .order_by(Song::title);
     if let Some(term) = search.q.as_deref().map(str::trim).filter(|term| !term.is_empty()) {
         let like = format!("%{term}%");
         query = query.filter(Song::title.like(like.clone()) | Song::artist.like(like));
@@ -39,9 +43,14 @@ pub async fn index(user: Authenticated<User>, Query(search): Query<SongSearch>) 
     let songs = query.get().await?;
     let ids: Vec<u64> = songs.iter().map(|song| song.id).collect();
     let mut tracks = Track::for_songs(&ids).await?;
+    let mut splits = SongSplit::unfinished(&ids).await?;
     let rows: Vec<Value> = songs
         .iter()
-        .map(|song| song.summary(&tracks.remove(&song.id).unwrap_or_default()))
+        .map(|song| {
+            let mut row = song.summary(&tracks.remove(&song.id).unwrap_or_default());
+            row["split"] = json!(splits.remove(&song.id).map(|split| split.summary()));
+            row
+        })
         .collect();
 
     Ok(inertia::render(
@@ -50,33 +59,52 @@ pub async fn index(user: Authenticated<User>, Query(search): Query<SongSearch>) 
             songs => rows,
             search => search.q,
             colors => SONG_COLORS,
-            canManage => user.0.is_admin(),
+            canManage => membership.can(MANAGE_SONGS),
+            deletable => songs.iter().filter(|song| song.can_be_deleted_by(&membership)).map(|song| song.id).collect::<Vec<_>>(),
         },
     ))
 }
 
-pub async fn show(Authenticated(user): Authenticated<User>, song: Song) -> laravel::Result<Page> {
+pub async fn show(membership: Membership, song: Song) -> laravel::Result<Page> {
+    let user = &membership.user;
     let tracks = song.stems().await?;
     let keys = SongKey::for_song(song.id).await?;
+    let split = SongSplit::for_song(song.id).await?;
+    let original = match song.based_on {
+        Some(id) => Song::query().filter(Song::id.eq(id)).first().await?,
+        None => None,
+    };
+    let song_versions: Vec<Value> = Song::query()
+        .filter(Song::based_on.eq(song.id))
+        .order_by(Song::version_name)
+        .get()
+        .await?
+        .iter()
+        .map(|version| json!({ "id": version.id, "name": version.version_name, "mine": version.created_by == Some(user.id) }))
+        .collect();
 
     Ok(inertia::render(
         "songs/Show",
         props! {
             song => song.summary(&tracks),
+            split => split.as_ref().map(SongSplit::summary),
             keys => keys.iter().map(SongKey::summary).collect::<Vec<_>>(),
             versions => SongKey::versions(&keys, &tracks).await?,
             tracks,
+            canManage => song.can_be_managed_by(&membership),
+            canDelete => song.can_be_deleted_by(&membership),
+            canRecord => membership.can(RECORD),
+            chart => song.chart_summary(),
             notes => song.notes,
-            canManage => user.is_admin(),
+            original => original.map(|original| json!({ "id": original.id, "title": original.title, "versionName": original.version_name })),
+            songVersions => song_versions,
         },
     ))
 }
 
-pub async fn store(
-    Authenticated(user): Authenticated<User>,
-    Valid(form): Valid<SongForm>,
-) -> laravel::Result<Redirect> {
+pub async fn store(membership: Membership, Valid(form): Valid<SongForm>) -> laravel::Result<Redirect> {
     let song = create!(Song {
+        team_id: membership.team.id,
         title: form.title.trim().to_owned(),
         artist: blank_to_none(form.artist),
         song_key: blank_to_none(form.song_key),
@@ -85,15 +113,16 @@ pub async fn store(
         color: color_or_default(form.color),
         sections: json!([]),
         notes: blank_to_none(form.notes),
-        created_by: user.id,
+        created_by: membership.user.id,
     })
     .await?;
 
     Ok(Redirect::to(format!("/songs/{}/edit", song.id)).with("success", "Song added. Now upload its stems."))
 }
 
-pub async fn edit(song: Song) -> laravel::Result<Page> {
+pub async fn edit(membership: Membership, song: Song) -> laravel::Result<Page> {
     let tracks = song.stems().await?;
+    let can_delete = song.can_be_deleted_by(&membership);
 
     Ok(inertia::render(
         "songs/Edit",
@@ -103,6 +132,7 @@ pub async fn edit(song: Song) -> laravel::Result<Page> {
             tracks,
             instruments => INSTRUMENTS,
             colors => SONG_COLORS,
+            canDelete => can_delete,
         },
     ))
 }
@@ -124,7 +154,7 @@ pub async fn update(mut song: Song, Valid(form): Valid<SongForm>) -> laravel::Re
 
 pub async fn destroy(song: Song) -> laravel::Result<Redirect> {
     SongKey::forget_song(song.id).await?;
-    storage::disk("public")?
+    storage::disk(SONG_DISK)?
         .delete_directory(&format!("songs/{}", song.id))
         .await?;
     let title = song.title.clone();

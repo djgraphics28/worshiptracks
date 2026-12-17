@@ -6,20 +6,25 @@ use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use laravel::model::create;
+use laravel::model::{create, update};
 use laravel::storage;
-use serde::Serialize;
-use serde_json::json;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use zip::ZipArchive;
 
-use crate::http::handlers::tracks::public_path;
-use crate::models::{INSTRUMENTS, SONG_COLORS, Song, Track, default_volume, guess_instrument};
+use crate::models::{INSTRUMENTS, SONG_COLORS, SONG_DISK, Song, Track, audio_url, default_volume, guess_instrument};
 
 pub const AUDIO: &[&str] = &["wav", "mp3", "m4a", "ogg", "flac", "aif", "aiff"];
 
 /// Creates a song from what its name says; its stems are added with [`add_stem`].
-pub async fn create_song(details: &SongDetails, color: usize, created_by: Option<u64>) -> laravel::Result<Song> {
+pub async fn create_song(
+    team_id: u64,
+    details: &SongDetails,
+    color: usize,
+    created_by: Option<u64>,
+) -> laravel::Result<Song> {
     create!(Song {
+        team_id,
         title: details.title.chars().take(120).collect::<String>(),
         artist: details.artist.clone(),
         song_key: details.key.clone(),
@@ -41,12 +46,12 @@ pub async fn add_stem(
     extension: &str,
     bytes: Vec<u8>,
 ) -> laravel::Result<Track> {
-    let disk = storage::disk("public")?;
+    let disk = storage::disk(SONG_DISK)?;
     let size = bytes.len() as u64;
     let instrument = guess_instrument(name);
     let path = format!("songs/{}/{}-{}.{}", song.id, position + 1, slug(name), extension);
     disk.put(&path, bytes).await?;
-    let url = public_path(&disk.url(&path).await?);
+    let url = audio_url(&path);
 
     create!(Track {
         song_id: song.id,
@@ -84,6 +89,114 @@ pub fn zip_stems(zip: &Path) -> std::io::Result<Vec<Stem<usize>>> {
         }
     }
     Ok(pick_stems(entries))
+}
+
+/// What a zip exported by Worship Tracks says about its song, beyond the stems.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ExportedSong {
+    time_signature: Option<String>,
+    color: Option<String>,
+    #[serde(default)]
+    sections: Value,
+    notes: Option<String>,
+    chart: Option<ExportedChart>,
+    #[serde(default)]
+    tracks: Vec<ExportedTrack>,
+}
+
+#[derive(Deserialize)]
+struct ExportedChart {
+    text: String,
+    #[serde(default)]
+    timing: Value,
+}
+
+#[derive(Deserialize)]
+struct ExportedTrack {
+    file: String,
+    name: String,
+    instrument: String,
+    volume: u32,
+    pan: i32,
+}
+
+/// Brings back the markers, notes, chord chart and mix of a song exported by Worship Tracks, from the
+/// song.json in its zip. `added` pairs each stem's index in the zip with the track made from it.
+/// Zips from anywhere else have no song.json and are left as imported.
+pub async fn apply_exported(
+    song: Song,
+    archive: &mut ZipArchive<File>,
+    added: &[(usize, Track)],
+) -> laravel::Result<()> {
+    let exported: ExportedSong = match archive.by_name(crate::export::DETAILS_FILE) {
+        Ok(file) => match serde_json::from_reader(file) {
+            Ok(exported) => exported,
+            Err(_) => return Ok(()),
+        },
+        Err(_) => return Ok(()),
+    };
+
+    let mut song = song;
+    let sections = if exported.sections.is_array() {
+        exported.sections
+    } else {
+        json!([])
+    };
+    let (chart, chart_timing) = match exported
+        .chart
+        .filter(|chart| !chart.text.trim().is_empty() && chart.text.chars().count() <= 15_000)
+    {
+        Some(chart) => {
+            let timing = if chart.timing.is_array() {
+                chart.timing
+            } else {
+                json!([])
+            };
+            (Some(chart.text), Some(timing))
+        }
+        None => (None, None),
+    };
+    update!(song {
+        time_signature: exported
+            .time_signature
+            .filter(|signature| signature.len() <= 8)
+            .unwrap_or_else(|| song.time_signature.clone()),
+        color: exported
+            .color
+            .filter(|color| SONG_COLORS.contains(&color.as_str()))
+            .unwrap_or_else(|| song.color.clone()),
+        sections,
+        notes: exported.notes.filter(|notes| !notes.trim().is_empty()),
+        chart,
+        chart_timing,
+    })
+    .await?;
+
+    for (index, track) in added {
+        let file = archive
+            .by_index(*index)
+            .map_err(std::io::Error::other)?
+            .enclosed_name()
+            .and_then(|path| path.file_name().map(|name| name.to_string_lossy().into_owned()));
+        let Some(details) = file.and_then(|file| exported.tracks.iter().find(|details| details.file == file)) else {
+            continue;
+        };
+        let mut track = track.clone();
+        let instrument = if INSTRUMENTS.contains(&details.instrument.as_str()) {
+            details.instrument.clone()
+        } else {
+            track.instrument.clone()
+        };
+        update!(track {
+            name: details.name.chars().take(80).collect::<String>(),
+            instrument,
+            volume: details.volume.min(100),
+            pan: details.pan.clamp(-100, 100),
+        })
+        .await?;
+    }
+    Ok(())
 }
 
 pub fn read_zip_entry(archive: &mut ZipArchive<File>, index: usize) -> std::io::Result<Vec<u8>> {
@@ -424,7 +537,7 @@ pub fn display_name(path: &Path) -> String {
     }
 }
 
-fn slug(name: &str) -> String {
+pub(crate) fn slug(name: &str) -> String {
     let slug: String = name
         .to_lowercase()
         .chars()

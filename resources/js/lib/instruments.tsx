@@ -15,6 +15,7 @@ import {
     WavesHorizontal,
     type LucideIcon,
 } from 'lucide-react';
+import { cn } from '@/lib/utils';
 
 export interface InstrumentInfo {
     key: string;
@@ -65,7 +66,13 @@ export function InstrumentIcon({
 }) {
     const info = instrument(name);
     const Icon = info.icon;
-    return <Icon className={className} style={colored ? { color: info.color } : undefined} aria-label={info.label} />;
+    return (
+        <Icon
+            className={cn(colored && 'ink', className)}
+            style={colored ? { ['--ink' as string]: info.color } : undefined}
+            aria-label={info.label}
+        />
+    );
 }
 
 /** The band parts in a song, in mixer order, without click and guide. */

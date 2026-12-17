@@ -1,6 +1,7 @@
 import { Link } from '@inertiajs/react';
 import { LoaderCircle, Maximize2, Pause, Play, X } from 'lucide-react';
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { ClickArt } from '@/components/click/click-art';
 import { SongArt } from '@/components/song-art';
 import { EqualizerMark } from '@/components/ui';
 import * as nowPlaying from '@/lib/now-playing';
@@ -16,6 +17,7 @@ export function NowPlayingBar() {
 
 function Bar({ session }: { session: Session }) {
     const { song, engine } = session;
+    const looping = !!session.click && session.click.bars === null;
     const fillRef = useRef<HTMLDivElement>(null);
     const [position, setPosition] = useState(engine.position);
     const [playing, setPlaying] = useState(engine.playing);
@@ -64,8 +66,9 @@ function Bar({ session }: { session: Session }) {
 
     return (
         <div className="fixed inset-x-0 bottom-0 z-30 lg:pl-64">
+            {/* On touch screens a finger-high strip, reaching into the bar's top padding, takes the tap. */}
             <div
-                className="group relative h-1.5 cursor-pointer bg-white/10 hover:h-2.5"
+                className="group relative z-10 h-1.5 cursor-pointer bg-tint/10 hover:h-2.5 pointer-coarse:h-3 pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:-top-4 pointer-coarse:before:-bottom-4"
                 onPointerDown={seek}
                 role="slider"
                 aria-label="Song position"
@@ -82,8 +85,12 @@ function Bar({ session }: { session: Session }) {
                     }}
                 />
             </div>
-            <div className="flex items-center gap-3 border-t border-line bg-panel/95 px-4 py-2.5 backdrop-blur sm:gap-4">
-                <SongArt title={song.title} color={song.color} className="size-11 text-sm" />
+            <div className="flex items-center gap-3 border-t border-line bg-panel/95 px-safe-4 pt-2.5 pb-safe-2.5 backdrop-blur sm:gap-4 pointer-coarse:pt-4">
+                {session.click ? (
+                    <ClickArt className="size-11" />
+                ) : (
+                    <SongArt title={song.title} color={song.color} className="size-11 text-sm" />
+                )}
                 <div className="min-w-0 flex-1">
                     <p className="flex items-center gap-2 truncate text-sm font-semibold">
                         {playing ? <EqualizerMark className="h-3 shrink-0 text-live" /> : null}
@@ -94,9 +101,11 @@ function Bar({ session }: { session: Session }) {
                     </p>
                 </div>
 
-                <span className="hidden font-mono text-xs text-muted tabular-nums sm:block">
-                    {formatTime(position)} / {formatTime(engine.duration)}
-                </span>
+                {looping ? null : (
+                    <span className="hidden font-mono text-xs text-muted tabular-nums sm:block">
+                        {formatTime(position)} / {formatTime(engine.duration)}
+                    </span>
+                )}
 
                 <button
                     type="button"
@@ -104,7 +113,7 @@ function Bar({ session }: { session: Session }) {
                     disabled={!session.ready}
                     className={cn(
                         'flex size-11 shrink-0 items-center justify-center rounded-full transition disabled:opacity-40',
-                        playing ? 'bg-live text-black' : 'bg-primary text-white hover:scale-105',
+                        playing ? 'bg-live text-on-accent' : 'bg-primary text-white hover:scale-105',
                     )}
                     aria-label={playing ? 'Pause (space)' : 'Play (space)'}
                     title="Space"
@@ -119,7 +128,7 @@ function Bar({ session }: { session: Session }) {
                 </button>
                 <Link
                     href={session.href}
-                    className="flex size-10 shrink-0 items-center justify-center rounded-full text-muted hover:bg-white/5 hover:text-text"
+                    className="flex size-10 shrink-0 items-center justify-center rounded-full text-muted hover:bg-tint/5 hover:text-text pointer-coarse:size-11"
                     title="Open the player and mixer"
                     aria-label="Open the player and mixer"
                 >
@@ -128,7 +137,7 @@ function Bar({ session }: { session: Session }) {
                 <button
                     type="button"
                     onClick={nowPlaying.close}
-                    className="flex size-10 shrink-0 items-center justify-center rounded-full text-muted hover:bg-white/5 hover:text-text"
+                    className="flex size-10 shrink-0 items-center justify-center rounded-full text-muted hover:bg-tint/5 hover:text-text"
                     title="Stop and close"
                     aria-label="Stop and close"
                 >

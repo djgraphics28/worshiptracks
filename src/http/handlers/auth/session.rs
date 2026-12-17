@@ -4,9 +4,9 @@ use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::rate_limit::{self, Limit};
 use laravel::validation::{ValidRequest, invalid};
-use serde_json::json;
+use serde_json::{Value, json};
 
-use crate::models::User;
+use crate::models::{TeamMember, User};
 
 #[laravel::input]
 #[validate(anyone)]
@@ -19,23 +19,36 @@ pub struct Login {
 }
 
 #[laravel::auth::page(login)]
-pub async fn create() -> Page {
-    let demo_accounts = if laravel::config().app.env.is_production() {
-        json!([])
-    } else {
-        json!([
-            { "label": "Worship Leader", "email": "leader@church.test" },
-            { "label": "Drummer", "email": "drums@church.test" },
-            { "label": "Media Team", "email": "media@church.test" },
-        ])
-    };
+pub async fn create() -> laravel::Result<Page> {
+    Ok(inertia::render("auth/Login", props! { people => people().await? }))
+}
 
-    inertia::render("auth/Login", props! { demoAccounts => demo_accounts })
+/// Everyone in a team, by name, for the sign-in page's "tap your name" list.
+async fn people() -> laravel::Result<Vec<Value>> {
+    let ids: Vec<u64> = TeamMember::query()
+        .get()
+        .await?
+        .iter()
+        .map(|member| member.user_id)
+        .collect();
+    let mut people = User::query().filter(User::id.is_in(ids)).get().await?;
+    people.sort_by_key(|user| user.name.to_lowercase());
+
+    Ok(people
+        .iter()
+        .map(|user| json!({ "id": user.id, "name": user.name }))
+        .collect())
+}
+
+/// What counts one person's wrong tries from one place, on either sign-in form, so switching
+/// forms doesn't buy more guesses.
+pub(super) fn attempts_key(email: &str, ip: impl std::fmt::Display) -> String {
+    format!("login:{}|{ip}", email.to_lowercase())
 }
 
 pub async fn store(auth: Auth<User>, session: Session, login: ValidRequest<Login>) -> laravel::Result<Response> {
     let limit = Limit::per_minute(5);
-    let key = format!("login:{}|{}", login.email.to_lowercase(), login.request().ip());
+    let key = attempts_key(&login.email, login.request().ip());
 
     if let Err(limited) = rate_limit::check(&key, limit).await? {
         invalid!(email => format!("Too many sign-in attempts. Try again in {} seconds.", limited.retry_after().as_secs()));

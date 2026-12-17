@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use laravel::console::{Console, command};
 use zip::ZipArchive;
 
-use crate::import::{add_stem, create_song, find_sources, known_artists};
-use crate::models::{ADMIN, Song, User};
+use crate::import::{Location, add_stem, apply_exported, create_song, find_sources, known_artists};
+use crate::models::{Song, Team};
 
 /// Import many songs at once: each subfolder or .zip file becomes a song, its audio files the stems.
 ///
@@ -19,6 +19,9 @@ pub async fn import_songs(
     /// Show how each song will be read without importing anything.
     #[arg(long)]
     dry_run: bool,
+    /// The id of the team to add the songs to; the first team if left out.
+    #[arg(long)]
+    team: Option<u64>,
     console: &mut Console,
 ) -> laravel::Result<u8> {
     let sources = match find_sources(&path) {
@@ -29,11 +32,18 @@ pub async fn import_songs(
         }
     };
 
-    let library = Song::all().await?;
+    let team = match team {
+        Some(id) => Team::find(id).await?,
+        None => Team::query().order_by(Team::id).first().await?,
+    };
+    let Some(team) = team else {
+        console.error("There is no such team. Sign up in the app first, or check the id.");
+        return Ok(1);
+    };
+    let library = Song::query().filter(Song::team_id.eq(team.id)).get().await?;
     let existing: HashSet<String> = library.iter().map(|song| song.title.to_lowercase()).collect();
     let artists = known_artists(&library, sources.iter().map(|source| &source.details));
 
-    let leader = User::query().filter(User::role.eq(ADMIN)).first().await?;
     let mut imported = 0;
     let mut preview = Vec::new();
 
@@ -65,16 +75,23 @@ pub async fn import_songs(
             continue;
         }
 
-        let song = create_song(&details, index, leader.as_ref().map(|user| user.id)).await?;
+        let song = create_song(team.id, &details, index, Some(team.owner_id)).await?;
 
         let mut archive = match &source.archive {
             Some(zip) => Some(ZipArchive::new(File::open(zip)?).map_err(std::io::Error::other)?),
             None => None,
         };
+        let mut added = Vec::with_capacity(source.stems.len());
         for (position, stem) in source.stems.iter().enumerate() {
             console.step(format!("{} · {}", details.title, stem.name));
             let bytes = stem.read(archive.as_mut())?;
-            add_stem(&song, position, &stem.name, &stem.extension, bytes).await?;
+            let track = add_stem(&song, position, &stem.name, &stem.extension, bytes).await?;
+            if let Location::Zip(index) = stem.location {
+                added.push((index, track));
+            }
+        }
+        if let Some(archive) = archive.as_mut() {
+            apply_exported(song.clone(), archive, &added).await?;
         }
 
         imported += 1;

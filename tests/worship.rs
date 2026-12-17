@@ -1,16 +1,11 @@
-use app::models::{ADMIN, Setlist, SetlistSong, Song, Track, User};
+use app::models::{SONG_DISK, Setlist, SetlistSong, Song, Track};
 use laravel::http::client::Attachment;
 use laravel::model::create;
 use laravel::storage;
 use laravel::testing::prelude::*;
 
-async fn leader() -> laravel::Result<User> {
-    create!(User::factory() { role: ADMIN }).await
-}
-
-async fn member() -> laravel::Result<User> {
-    create!(User::factory() {}).await
-}
+mod support;
+use support::{band, leader, musician};
 
 fn tiny_wav() -> Vec<u8> {
     let samples = vec![0u8; 2000];
@@ -38,7 +33,7 @@ async fn guests_are_sent_to_sign_in(app: Application) {
 
 #[laravel::test]
 async fn members_can_open_the_library_but_not_change_it(app: Application) -> laravel::Result<()> {
-    let user = member().await?;
+    let user = musician().await?;
 
     app.get("/songs").acting_as(&user).await.assert_ok();
     app.post("/songs")
@@ -53,7 +48,7 @@ async fn members_can_open_the_library_but_not_change_it(app: Application) -> lar
 
 #[laravel::test]
 async fn a_leader_adds_a_song_and_uploads_a_stem(app: Application) -> laravel::Result<()> {
-    let disk = storage::fake("public")?;
+    let disk = storage::fake(SONG_DISK)?;
     let user = leader().await?;
 
     app.post("/songs")
@@ -73,7 +68,7 @@ async fn a_leader_adds_a_song_and_uploads_a_stem(app: Application) -> laravel::R
     let track = Track::query().first().await?.expect("track");
     assert_eq!(track.instrument, "drums");
     assert_eq!(track.name, "02 Drums");
-    assert!(track.url.starts_with("/storage/songs/"));
+    assert!(track.url.starts_with("/audio/songs/"));
     disk.assert_exists(&track.path).await;
 
     app.get(format!("/songs/{}", song.id))
@@ -109,9 +104,9 @@ fn tiny_ogg() -> Vec<u8> {
 
 #[laravel::test]
 async fn ogg_stems_from_a_multitrack_download_upload(app: Application) -> laravel::Result<()> {
-    let _disk = storage::fake("public")?;
+    let _disk = storage::fake(SONG_DISK)?;
     let user = leader().await?;
-    let song = create!(Song::factory() {}).await?;
+    let song = create!(Song::factory() { team_id: band().await?.id }).await?;
 
     for file in ["AG 1.ogg", "Click Track.ogg", "Lap Steel.ogg"] {
         app.post(format!("/songs/{}/tracks", song.id))
@@ -136,7 +131,7 @@ async fn ogg_stems_from_a_multitrack_download_upload(app: Application) -> larave
 #[laravel::test]
 async fn a_setlist_remembers_which_parts_the_tracks_cover(app: Application) -> laravel::Result<()> {
     let user = leader().await?;
-    let song = create!(Song::factory() {}).await?;
+    let song = create!(Song::factory() { team_id: band().await?.id }).await?;
 
     app.post("/setlists")
         .acting_as(&user)
@@ -168,11 +163,11 @@ async fn a_setlist_remembers_which_parts_the_tracks_cover(app: Application) -> l
     assert_eq!(SetlistSong::query().count().await?, 1);
 
     app.get(format!("/setlists/{}/play", setlist.id))
-        .acting_as(&member().await?)
+        .acting_as(&musician().await?)
         .await
         .assert_inertia()
         .component("setlists/Play")
-        .equals("songs.0.song.title", song.title.as_str());
+        .equals("items.0.song.title", song.title.as_str());
 
     Ok(())
 }
@@ -180,7 +175,7 @@ async fn a_setlist_remembers_which_parts_the_tracks_cover(app: Application) -> l
 #[laravel::test]
 async fn section_markers_are_saved_in_time_order(app: Application) -> laravel::Result<()> {
     let user = leader().await?;
-    let song = create!(Song::factory() {}).await?;
+    let song = create!(Song::factory() { team_id: band().await?.id }).await?;
 
     app.put(format!("/songs/{}/sections", song.id))
         .acting_as(&user)

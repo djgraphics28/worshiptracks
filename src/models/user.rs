@@ -3,10 +3,8 @@ use laravel::hash::PasswordHash;
 use laravel::model::{Faker, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
 
-pub const ADMIN: &str = "admin";
-pub const MEMBER: &str = "member";
-
-/// A member of the worship or media team. Admins (worship leaders) manage songs, stems and setlists.
+/// Someone who plays in, leads or runs the sound for one or more teams. What they may change in a
+/// team comes from their role there.
 #[model]
 #[derive(Authenticatable)]
 pub struct User {
@@ -16,20 +14,21 @@ pub struct User {
     pub email_verified_at: Option<Timestamp>,
     #[serde(skip)]
     pub password: PasswordHash,
-    #[default]
-    pub role: String,
     pub instrument: Option<String>,
+    /// The team whose songs and setlists they are looking at.
+    pub current_team_id: Option<u64>,
     #[serde(skip)]
     pub remember_token: Option<RememberToken>,
+    /// They signed in with a temporary passcode from their team's admin, so they choose their own
+    /// before anything else.
+    #[default]
+    #[serde(skip)]
+    pub must_set_passcode: bool,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
 
 impl User {
-    pub fn is_admin(&self) -> bool {
-        self.role == ADMIN
-    }
-
     pub fn initials(&self) -> String {
         self.name
             .split_whitespace()
@@ -51,9 +50,5 @@ impl UserFactory {
             email_verified_at: laravel::now(),
             password: "password",
         })
-    }
-
-    pub fn admin(self) -> Self {
-        self.state(|user, _| user.role(ADMIN))
     }
 }

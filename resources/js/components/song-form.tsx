@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { Button, Field, Input, Select, Textarea } from '@/components/ui';
 import { cn, songColor } from '@/lib/utils';
 
-const KEYS = [
+export const KEYS = [
     'C',
     'C#',
     'Db',
@@ -125,7 +125,7 @@ export function SongForm({
                             className={cn(
                                 'size-8 rounded-full transition',
                                 form.data.color === color
-                                    ? 'scale-110 ring-2 ring-white ring-offset-2 ring-offset-panel'
+                                    ? 'scale-110 ring-2 ring-text ring-offset-2 ring-offset-panel'
                                     : 'opacity-70 hover:opacity-100',
                             )}
                             style={{ background: songColor(color) }}

@@ -3,7 +3,7 @@ use laravel::prelude::*;
 use laravel::storage;
 use laravel::task;
 
-use crate::models::{ORIGINAL_TEMPO, PREPARING, READY, Song, SongKey, TrackRender};
+use crate::models::{ORIGINAL_TEMPO, PREPARING, READY, SONG_DISK, Song, SongKey, TrackRender};
 use crate::transpose;
 
 #[laravel::input]
@@ -35,7 +35,7 @@ pub async fn destroy(song: Song, song_key: SongKey) -> laravel::Result<Redirect>
     if song_key.is_preparing() {
         return Ok(Redirect::back().with("error", "Wait until the key has finished preparing."));
     }
-    storage::disk("public")?.delete_directory(&song_key.folder()).await?;
+    storage::disk(SONG_DISK)?.delete_directory(&song_key.folder()).await?;
     let track_ids: Vec<u64> = song.stems().await?.into_iter().map(|track| track.id).collect();
     TrackRender::query()
         .filter(TrackRender::track_id.is_in(track_ids))

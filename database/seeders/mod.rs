@@ -6,33 +6,24 @@ use laravel::storage;
 use laravel::time::ToSpan;
 use serde_json::json;
 
-use crate::http::handlers::tracks::public_path;
-use crate::models::{ADMIN, MEMBER, Setlist, SetlistSong, Song, Track, User};
+use crate::models::{SONG_DISK, Setlist, SetlistSong, Song, Team, Track, User, audio_url};
 
 #[seeder(default, without_events)]
 pub async fn database() -> laravel::Result<()> {
-    let leader = create!(User::factory() {
-        name: "Worship Leader",
-        email: "leader@church.test",
-        role: ADMIN,
-        instrument: "vocals",
+    let mut director = create!(User::factory() {
+        name: "Media Director",
+        email: "media@church.test",
+        instrument: "other",
     })
     .await?;
-    for (name, email, instrument) in [
-        ("Drummer", "drums@church.test", "drums"),
-        ("Media Team", "media@church.test", "other"),
-        ("Bass Player", "bass@church.test", "bass"),
-        ("Keys Player", "keys@church.test", "keys"),
-    ] {
-        create!(User::factory() { name, email, role: MEMBER, instrument }).await?;
-    }
+    let team = Team::start("Grace Worship", &mut director).await?;
 
-    demo_songs(&leader).await
+    demo_songs(&team, &director).await
 }
 
 /// Three original demo songs with synthesised stems and a setlist for this coming Sunday...
-async fn demo_songs(leader: &User) -> laravel::Result<()> {
-    let disk = storage::disk("public")?;
+async fn demo_songs(team: &Team, director: &User) -> laravel::Result<()> {
+    let disk = storage::disk(SONG_DISK)?;
     let mut song_ids = Vec::new();
 
     for demo in demo_audio::SONGS {
@@ -42,6 +33,7 @@ async fn demo_songs(leader: &User) -> laravel::Result<()> {
             .map(|(name, time)| json!({ "name": name, "time": (time * 100.0).round() / 100.0 }))
             .collect();
         let song = create!(Song {
+            team_id: team.id,
             title: demo.title,
             artist: "Demo Band",
             song_key: demo.key,
@@ -50,7 +42,7 @@ async fn demo_songs(leader: &User) -> laravel::Result<()> {
             color: demo.color,
             sections: json!(sections),
             notes: "Synthesised demo stems. Upload your own multitracks from Edit song.",
-            created_by: leader.id,
+            created_by: director.id,
         })
         .await?;
 
@@ -58,7 +50,7 @@ async fn demo_songs(leader: &User) -> laravel::Result<()> {
             let path = format!("songs/{}/{}.wav", song.id, stem.instrument);
             let size = stem.wav.len() as u64;
             disk.put(&path, stem.wav).await?;
-            let url = public_path(&disk.url(&path).await?);
+            let url = audio_url(&path);
             create!(Track {
                 song_id: song.id,
                 name: stem.name,
@@ -80,11 +72,12 @@ async fn demo_songs(leader: &User) -> laravel::Result<()> {
     let days_to_sunday = (7 - today.weekday().to_sunday_zero_offset() as i64) % 7;
     let sunday = today.checked_add(days_to_sunday.days()).unwrap_or(today);
     let setlist = create!(Setlist {
+        team_id: team.id,
         title: "Sunday Worship",
         service_on: sunday,
         covered_instruments: json!(["drums"]),
         notes: "Our drummer is away this week, so the drum stem plays from the tracks.",
-        created_by: leader.id,
+        created_by: director.id,
     })
     .await?;
     for (position, song_id) in song_ids.into_iter().enumerate() {

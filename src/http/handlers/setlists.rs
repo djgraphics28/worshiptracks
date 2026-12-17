@@ -5,7 +5,7 @@ use laravel::time::civil::Date;
 use serde_json::{Value, json};
 
 use crate::http::handlers::songs::blank_to_none;
-use crate::models::{INSTRUMENTS, Setlist, SetlistSong, Song, Track, User};
+use crate::models::{INSTRUMENTS, MANAGE_SETLISTS, Membership, Setlist, SetlistSong, Song, Track};
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -29,8 +29,9 @@ pub struct SetlistForm {
     covered_instruments: Vec<String>,
 }
 
-pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<Page> {
+pub async fn index(membership: Membership) -> laravel::Result<Page> {
     let setlists = Setlist::query()
+        .filter(Setlist::team_id.eq(membership.team.id))
         .order_by(Setlist::service_on.desc())
         .order_by(Setlist::id.desc())
         .limit(200)
@@ -38,21 +39,29 @@ pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<
         .await?;
     let mut rows = Vec::with_capacity(setlists.len());
     for setlist in &setlists {
-        let songs = songs_of(setlist).await?;
+        let items = items_of(setlist).await?;
         rows.push(json!({
             "id": setlist.id,
             "title": setlist.title,
             "serviceOn": setlist.service_on,
             "covered": setlist.covered(),
-            "songs": songs
+            "songs": items
                 .iter()
-                .map(|(song, entry)| {
-                    json!({
+                .map(|item| match item {
+                    Item::Song(song, entry) => json!({
                         "title": song.title,
                         "key": song.key_in(entry.semitones),
                         "bpm": song.bpm_at(entry.tempo),
                         "color": song.color,
-                    })
+                        "click": false,
+                    }),
+                    Item::Click(_, click) => json!({
+                        "title": click["title"],
+                        "key": click["key"],
+                        "bpm": click["bpm"],
+                        "color": "slate",
+                        "click": true,
+                    }),
                 })
                 .collect::<Vec<_>>(),
         }));
@@ -63,23 +72,30 @@ pub async fn index(Authenticated(user): Authenticated<User>) -> laravel::Result<
         props! {
             setlists => rows,
             today => laravel::time::today(),
-            canManage => user.is_admin(),
+            canManage => membership.can(MANAGE_SETLISTS),
         },
     ))
 }
 
-pub async fn show(Authenticated(user): Authenticated<User>, setlist: Setlist) -> laravel::Result<Page> {
-    let songs = songs_of(&setlist).await?;
-    let library = Song::query().order_by(Song::title).get().await?;
+pub async fn show(membership: Membership, setlist: Setlist) -> laravel::Result<Page> {
+    let items = items_of(&setlist).await?;
+    let library = Song::query()
+        .filter(Song::team_id.eq(membership.team.id))
+        .order_by(Song::title)
+        .get()
+        .await?;
     let ids: Vec<u64> = library.iter().map(|song| song.id).collect();
     let mut tracks = Track::for_songs(&ids).await?;
     let library: Vec<Value> = library
         .iter()
         .map(|song| song.summary(&tracks.remove(&song.id).unwrap_or_default()))
         .collect();
-    let chosen: Vec<Value> = songs
+    let chosen: Vec<Value> = items
         .iter()
-        .map(|(song, entry)| json!({ "id": song.id, "semitones": entry.semitones, "tempo": entry.tempo }))
+        .map(|item| match item {
+            Item::Song(song, entry) => json!({ "id": song.id, "semitones": entry.semitones, "tempo": entry.tempo }),
+            Item::Click(_, click) => json!({ "click": click }),
+        })
         .collect();
 
     Ok(inertia::render(
@@ -95,20 +111,18 @@ pub async fn show(Authenticated(user): Authenticated<User>, setlist: Setlist) ->
             entries => chosen,
             library,
             instruments => INSTRUMENTS,
-            canManage => user.is_admin(),
+            canManage => membership.can(MANAGE_SETLISTS),
         },
     ))
 }
 
-pub async fn store(
-    Authenticated(user): Authenticated<User>,
-    Valid(form): Valid<NewSetlist>,
-) -> laravel::Result<Redirect> {
+pub async fn store(membership: Membership, Valid(form): Valid<NewSetlist>) -> laravel::Result<Redirect> {
     let setlist = create!(Setlist {
+        team_id: membership.team.id,
         title: form.title.trim().to_owned(),
         service_on: form.service_on,
         covered_instruments: json!([]),
-        created_by: user.id,
+        created_by: membership.user.id,
     })
     .await?;
 
@@ -140,22 +154,46 @@ pub async fn destroy(setlist: Setlist) -> laravel::Result<Redirect> {
     Ok(Redirect::to("/setlists").with("success", format!("“{title}” was deleted.")))
 }
 
-/// The setlist's songs in the order they'll be played, each with its entry (key and tempo).
-pub(crate) async fn songs_of(setlist: &Setlist) -> laravel::Result<Vec<(Song, SetlistSong)>> {
+/// One item of a setlist's running order.
+pub(crate) enum Item {
+    /// A song, with its entry: the key and tempo chosen for the service.
+    Song(Box<Song>, SetlistSong),
+    /// A click track on its own, with its settings.
+    Click(SetlistSong, Value),
+}
+
+/// The setlist's songs and click tracks in the order they'll be played.
+pub(crate) async fn items_of(setlist: &Setlist) -> laravel::Result<Vec<Item>> {
     let entries: Vec<SetlistSong> = SetlistSong::query()
         .filter(SetlistSong::setlist_id.eq(setlist.id))
         .order_by(SetlistSong::position)
         .order_by(SetlistSong::id)
         .get()
         .await?;
-    let ids: Vec<u64> = entries.iter().map(|entry| entry.song_id).collect();
-    let songs = Song::query().filter(Song::id.is_in(ids.clone())).get().await?;
+    let ids: Vec<u64> = entries.iter().filter_map(|entry| entry.song_id).collect();
+    let songs = Song::query().filter(Song::id.is_in(ids)).get().await?;
 
     Ok(entries
-        .iter()
-        .filter_map(|entry| {
-            let song = songs.iter().find(|song| song.id == entry.song_id)?;
-            Some((song.clone(), entry.clone()))
+        .into_iter()
+        .filter_map(|entry| match (entry.song_id, entry.click.clone()) {
+            (Some(id), _) => {
+                let song = songs.iter().find(|song| song.id == id)?;
+                Some(Item::Song(Box::new(song.clone()), entry))
+            }
+            (None, Some(click)) => Some(Item::Click(entry, click)),
+            (None, None) => None,
+        })
+        .collect())
+}
+
+/// The setlist's songs in the order they'll be played, each with its entry (key and tempo).
+pub(crate) async fn songs_of(setlist: &Setlist) -> laravel::Result<Vec<(Song, SetlistSong)>> {
+    Ok(items_of(setlist)
+        .await?
+        .into_iter()
+        .filter_map(|item| match item {
+            Item::Song(song, entry) => Some((*song, entry)),
+            Item::Click(..) => None,
         })
         .collect())
 }

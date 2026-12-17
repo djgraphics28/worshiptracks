@@ -10,14 +10,21 @@ publish = false
 name = "app"
 
 [dependencies]
-laravel-rust = { version = "0.3", features = ["database-sqlite"] }
+hound = "3.5.1"
+laravel-rust = { version = "0.3", features = ["database-mysql", "database-sqlite"] }
+laravel-vite-rust = "0.1"
+libc = "0.2"
 mimalloc = "0.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
-tokio = { version = "1", features = ["fs", "io-util", "macros"] }
+tokio = { version = "1", features = ["fs", "io-util", "macros", "sync"] }
 tracing = "0.1"
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+# On Linux, cpal needs ALSA's development files to build, and Laravel Cloud's builds can't install them.
+[target.'cfg(target_os = "macos")'.dependencies]
+cpal = "0.18.2"
 
 # Line tables keep panic and backtrace locations while making builds faster and binaries smaller.
 [profile.dev]

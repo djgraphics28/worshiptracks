@@ -6,6 +6,12 @@
 @source not '../../storage';
 @source not '../../target';
 
+/* Light mode is a class on <html>, set before the page paints (see resources/views/app.html). */
+@custom-variant light (&:where(.light, .light *));
+
+/* Screens at least 600px tall: room for a sticky bar without covering much (not a phone held sideways). */
+@custom-variant tall (@media (min-height: 37.5rem));
+
 @theme {
     --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
     --font-display: 'Space Grotesk', 'Inter', ui-sans-serif, system-ui, sans-serif;
@@ -24,6 +30,59 @@
     --color-gold: #fbbf24;
     --color-live: #22c55e;
     --color-danger: #f43f5e;
+    /* Faint washes and lines over any surface: white over dark, ink over light. */
+    --color-tint: #ffffff;
+    /* Text on a gold or live-green fill. */
+    --color-on-accent: #000000;
+
+    --animate-fade-in: fade-in 0.15s ease-out;
+    --animate-dialog-in: dialog-in 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.15);
+
+    @keyframes fade-in {
+        from {
+            opacity: 0;
+        }
+    }
+    @keyframes dialog-in {
+        from {
+            opacity: 0;
+            transform: translateY(12px) scale(0.96);
+        }
+    }
+}
+
+html {
+    color-scheme: dark;
+    --track: rgb(255 255 255 / 0.08);
+    --scrollbar: rgb(255 255 255 / 0.15);
+}
+
+/* Accents are deeper than on dark, so text in them stays readable on white and carries white text. */
+html.light {
+    color-scheme: light;
+    --color-stage: #f3f4f8;
+    --color-panel: #ffffff;
+    --color-panel-2: #f4f5f9;
+    --color-panel-3: #e8ebf2;
+    --color-line: rgb(15 23 42 / 0.1);
+    --color-text: #12141c;
+    --color-muted: #586174;
+    --color-dim: #7b8396;
+    --color-primary: #7c3aed;
+    --color-primary-2: #6d28d9;
+    --color-gold: #b45309;
+    --color-live: #15803d;
+    --color-danger: #e11d48;
+    --color-tint: #0f172a;
+    --color-on-accent: #ffffff;
+    --track: rgb(15 23 42 / 0.12);
+    --scrollbar: rgb(15 23 42 / 0.2);
+}
+
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+    transition: none !important;
 }
 
 html,
@@ -39,8 +98,77 @@ body {
     background-attachment: fixed;
 }
 
+html.light body {
+    background-image:
+        radial-gradient(1200px 600px at 10% -10%, rgb(139 92 246 / 0.1), transparent 60%),
+        radial-gradient(900px 500px at 110% 10%, rgb(245 158 11 / 0.08), transparent 60%);
+}
+
+/*
+ * A colour that comes with the data, like an instrument's, used for text or an icon: set it as
+ * --ink. Pale ones (cyan, lime, slate) would vanish on white, so light mode darkens them.
+ */
+.ink {
+    color: var(--ink);
+}
+html.light .ink {
+    color: color-mix(in oklab, var(--ink) 70%, black);
+}
+
 .font-display {
     font-family: var(--font-display);
+}
+
+/*
+ * Pages run edge to edge on phones (viewport-fit=cover in app.html), so anything touching an edge
+ * keeps clear of the notch, the rounded corners and the home bar. px-safe-4 pads at least 1rem.
+ */
+@utility px-safe-* {
+    padding-left: max(--spacing(--value(number)), env(safe-area-inset-left));
+    padding-right: max(--spacing(--value(number)), env(safe-area-inset-right));
+}
+@utility pt-safe-* {
+    padding-top: max(--spacing(--value(number)), env(safe-area-inset-top));
+}
+@utility pb-safe-* {
+    padding-bottom: max(--spacing(--value(number)), env(safe-area-inset-bottom));
+}
+
+@layer components {
+    /* Text in form fields. iPhones zoom into a field under 16px when it's tapped, so touch screens get 16px. */
+    .field-text {
+        font-size: var(--text-sm);
+        line-height: var(--text-sm--line-height);
+    }
+    @media (pointer: coarse) {
+        .field-text {
+            font-size: var(--text-base);
+            line-height: var(--text-base--line-height);
+        }
+    }
+}
+
+@layer base {
+    /*
+     * Fingers need about 44px. On touch screens every button, menu and slider is at least that big,
+     * however compact it looks with a mouse. A min-h-0 or min-w-0 utility opts out.
+     */
+    @media (pointer: coarse) {
+        :where(button, select, summary, [role='button'], [role='tab']):where(:not([data-sonner-toaster] *)) {
+            min-height: 2.75rem;
+            min-width: 2.75rem;
+        }
+        :where(label:has(> input[type='checkbox'], > input[type='radio'])) {
+            min-height: 2.75rem;
+        }
+        :where(input[type='range']) {
+            min-height: 2.75rem;
+        }
+        :where(input[type='range'].vertical-fader) {
+            min-height: 0;
+            min-width: 2.75rem;
+        }
+    }
 }
 
 input[type='range'].fader {
@@ -52,16 +180,12 @@ input[type='range'].fader {
 input[type='range'].fader::-webkit-slider-runnable-track {
     height: 6px;
     border-radius: 999px;
-    background: linear-gradient(
-        to right,
-        var(--fill, #8b5cf6) var(--pct, 50%),
-        rgb(255 255 255 / 0.08) var(--pct, 50%)
-    );
+    background: linear-gradient(to right, var(--fill, #8b5cf6) var(--pct, 50%), var(--track) var(--pct, 50%));
 }
 input[type='range'].fader::-moz-range-track {
     height: 6px;
     border-radius: 999px;
-    background: rgb(255 255 255 / 0.08);
+    background: var(--track);
 }
 input[type='range'].fader::-moz-range-progress {
     height: 6px;
@@ -93,7 +217,7 @@ input[type='range'].fader::-moz-range-thumb {
 input[type='range'].vertical-fader::-webkit-slider-runnable-track {
     width: 6px;
     height: auto;
-    background: linear-gradient(to top, var(--fill, #8b5cf6) var(--pct, 50%), rgb(255 255 255 / 0.08) var(--pct, 50%));
+    background: linear-gradient(to top, var(--fill, #8b5cf6) var(--pct, 50%), var(--track) var(--pct, 50%));
 }
 input[type='range'].vertical-fader::-webkit-slider-thumb {
     margin-top: 0;
@@ -106,7 +230,7 @@ input[type='range'].vertical-fader::-webkit-slider-thumb {
 
 .scrollbar-thin {
     scrollbar-width: thin;
-    scrollbar-color: rgb(255 255 255 / 0.15) transparent;
+    scrollbar-color: var(--scrollbar) transparent;
 }
 
 @keyframes eq {

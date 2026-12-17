@@ -28,7 +28,7 @@ export const ChannelStrip = memo(function ChannelStrip({ track, mix, audible, me
     return (
         <div
             className={cn(
-                'group relative flex w-[92px] shrink-0 flex-col items-center gap-2 rounded-2xl border bg-gradient-to-b from-panel-2 to-panel px-2 pt-3 pb-2.5 transition',
+                'group relative flex w-[92px] shrink-0 flex-col items-center gap-2 rounded-2xl border bg-gradient-to-b from-panel-2 to-panel px-2 pt-3 pb-2.5 transition pointer-coarse:w-28',
                 audible ? 'border-line' : 'border-line opacity-55',
             )}
         >
@@ -50,7 +50,7 @@ export const ChannelStrip = memo(function ChannelStrip({ track, mix, audible, me
             {wave}
 
             <div className="flex h-44 items-stretch gap-2 py-1">
-                <div className="relative w-1.5 overflow-hidden rounded-full bg-black/50">
+                <div className="relative w-1.5 overflow-hidden rounded-full bg-black/50 light:bg-tint/10">
                     <div
                         ref={meterRef}
                         className="absolute inset-x-0 bottom-0 rounded-full"
@@ -100,7 +100,7 @@ export const ChannelStrip = memo(function ChannelStrip({ track, mix, audible, me
                         'h-8 rounded-lg text-xs font-bold transition',
                         mix.mute
                             ? 'bg-danger text-white shadow-[0_0_12px] shadow-danger/50'
-                            : 'bg-white/5 text-muted hover:bg-white/10',
+                            : 'bg-tint/5 text-muted hover:bg-tint/10',
                     )}
                     title="Mute"
                 >
@@ -112,8 +112,8 @@ export const ChannelStrip = memo(function ChannelStrip({ track, mix, audible, me
                     className={cn(
                         'h-8 rounded-lg text-xs font-bold transition',
                         mix.solo
-                            ? 'bg-gold text-black shadow-[0_0_12px] shadow-gold/50'
-                            : 'bg-white/5 text-muted hover:bg-white/10',
+                            ? 'bg-gold text-on-accent shadow-[0_0_12px] shadow-gold/50'
+                            : 'bg-tint/5 text-muted hover:bg-tint/10',
                     )}
                     title="Solo"
                 >

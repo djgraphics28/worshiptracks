@@ -54,7 +54,7 @@ export function MarkerEditor({
                         key={name}
                         type="button"
                         onClick={() => add(name)}
-                        className="flex items-center gap-1 rounded-lg bg-white/5 px-2.5 py-1.5 text-xs font-semibold hover:bg-white/10"
+                        className="flex items-center gap-1 rounded-lg bg-tint/5 px-2.5 py-1.5 text-xs font-semibold hover:bg-tint/10"
                     >
                         <Plus className="size-3" /> {name}
                     </button>

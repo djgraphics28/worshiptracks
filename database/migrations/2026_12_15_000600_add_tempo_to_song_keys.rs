@@ -6,16 +6,16 @@ pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .alter("song_keys", |table| {
             table.integer("tempo").default(1000);
-            table.drop_unique(["song_id", "semitones"]);
             table.unique(["song_id", "semitones", "tempo"]);
+            table.drop_unique(["song_id", "semitones"]);
         })
         .await?;
 
     tx.schema()
         .alter("track_renders", |table| {
             table.integer("tempo").default(1000);
-            table.drop_unique(["track_id", "semitones"]);
             table.unique(["track_id", "semitones", "tempo"]);
+            table.drop_unique(["track_id", "semitones"]);
         })
         .await?;
 

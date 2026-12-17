@@ -5,7 +5,7 @@ use laravel::storage;
 use laravel::time::Timestamp;
 use serde_json::{Value, json};
 
-use super::Track;
+use super::{SONG_DISK, Track};
 
 /// Rendering a key that's been "preparing" longer than this was cut off by a restart.
 const STALE_AFTER_SECONDS: i64 = 20 * 60;
@@ -132,7 +132,7 @@ impl SongKey {
             return Ok(());
         }
         for key in &keys {
-            storage::disk("public")?.delete_directory(&key.folder()).await?;
+            storage::disk(SONG_DISK)?.delete_directory(&key.folder()).await?;
         }
         let track_ids: Vec<u64> = Track::query()
             .filter(Track::song_id.eq(song_id))

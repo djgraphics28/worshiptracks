@@ -9,7 +9,7 @@ export function SongRow({ song, index, covered }: { song: SongSummary; index?: n
     return (
         <Link
             href={`/songs/${song.id}`}
-            className="group flex items-center gap-3 rounded-xl px-2 py-2 transition hover:bg-white/5"
+            className="group flex items-center gap-3 rounded-xl px-2 py-2 transition hover:bg-tint/5"
         >
             {index !== undefined ? (
                 <span className="w-5 text-right font-mono text-sm text-dim">{index + 1}</span>
@@ -21,7 +21,12 @@ export function SongRow({ song, index, covered }: { song: SongSummary; index?: n
                 </span>
             </div>
             <div className="min-w-0 flex-1">
-                <p className="truncate font-semibold">{song.title}</p>
+                <p className="truncate font-semibold">
+                    {song.title}
+                    {song.versionName ? (
+                        <span className="ml-2 text-xs font-medium text-gold">{song.versionName}</span>
+                    ) : null}
+                </p>
                 <p className="truncate text-xs text-muted">{song.artist ?? 'Unknown artist'}</p>
             </div>
             <div className="hidden gap-1 sm:flex">
@@ -30,7 +35,9 @@ export function SongRow({ song, index, covered }: { song: SongSummary; index?: n
                         key={key}
                         className="flex size-7 items-center justify-center rounded-lg"
                         style={{
-                            background: covered?.includes(key) ? 'rgb(251 191 36 / 0.18)' : 'rgb(255 255 255 / 0.04)',
+                            background: covered?.includes(key)
+                                ? 'rgb(251 191 36 / 0.18)'
+                                : 'color-mix(in srgb, var(--color-tint) 4%, transparent)',
                         }}
                     >
                         <InstrumentIcon name={key} className="size-3.5" />

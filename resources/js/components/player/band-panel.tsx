@@ -31,14 +31,14 @@ export function BandPanel({ parts, covered, cuesOn, split, onToggle, onAll, onCu
                 <div className="flex gap-1.5">
                     <button
                         type="button"
-                        className="rounded-lg px-2.5 py-1 text-xs font-semibold text-muted hover:bg-white/5 hover:text-text"
+                        className="rounded-lg px-2.5 py-1 text-xs font-semibold text-muted hover:bg-tint/5 hover:text-text"
                         onClick={() => onAll(false)}
                     >
                         Full band
                     </button>
                     <button
                         type="button"
-                        className="rounded-lg px-2.5 py-1 text-xs font-semibold text-muted hover:bg-white/5 hover:text-text"
+                        className="rounded-lg px-2.5 py-1 text-xs font-semibold text-muted hover:bg-tint/5 hover:text-text"
                         onClick={() => onAll(true)}
                     >
                         All tracks
@@ -57,7 +57,7 @@ export function BandPanel({ parts, covered, cuesOn, split, onToggle, onAll, onCu
                             onClick={() => onToggle(part)}
                             className={cn(
                                 'group flex items-center gap-2.5 rounded-xl border py-2 pr-3 pl-2 text-left transition',
-                                onTrack ? 'border-gold/60 bg-gold/10' : 'border-line bg-panel-2 hover:border-white/20',
+                                onTrack ? 'border-gold/60 bg-gold/10' : 'border-line bg-panel-2 hover:border-tint/20',
                             )}
                         >
                             <span
@@ -88,7 +88,7 @@ export function BandPanel({ parts, covered, cuesOn, split, onToggle, onAll, onCu
                     onClick={onCues}
                     className={cn(
                         'flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition',
-                        cuesOn ? 'bg-white/10 text-text' : 'bg-white/5 text-dim line-through',
+                        cuesOn ? 'bg-tint/10 text-text' : 'bg-tint/5 text-dim line-through',
                     )}
                 >
                     <UserCheck className="size-3.5" /> Click &amp; guide {cuesOn ? 'on' : 'off'}
@@ -100,7 +100,7 @@ export function BandPanel({ parts, covered, cuesOn, split, onToggle, onAll, onCu
                         'flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition',
                         split
                             ? 'bg-primary/20 text-primary-2 ring-1 ring-primary/40'
-                            : 'bg-white/5 text-muted hover:text-text',
+                            : 'bg-tint/5 text-muted hover:text-text',
                     )}
                     title="Sends click and guide to the left output only (band in-ears) and the music to the right (front of house)."
                 >

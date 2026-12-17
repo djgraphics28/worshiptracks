@@ -20,14 +20,14 @@ export default defineConfig({
             input: 'resources/js/app.tsx',
             refresh: ['resources/views/**'],
             // The Rust server uses HTTP by default.
-            detectTls: false,
+            detectTls: 'worshiptracks.test',
         }),
         inertia(),
         react(),
         tailwindcss(),
     ]),
     server: {
-        host: 'localhost',
+        host: 'worshiptracks.test',
         // The app writes to storage/ and Cargo to target/: neither is a change to the frontend.
         watch: { ignored: ['**/storage/**', '**/target/**'] },
     },

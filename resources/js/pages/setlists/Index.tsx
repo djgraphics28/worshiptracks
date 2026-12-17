@@ -1,5 +1,5 @@
 import { Link, useForm } from '@inertiajs/react';
-import { CalendarDays, ChevronRight, Play, Plus } from 'lucide-react';
+import { CalendarDays, ChevronRight, Metronome, Play, Plus } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Button, Card, EmptyState, Field, Input, Modal } from '@/components/ui';
 import AppLayout, { PageHeader } from '@/layouts/app-layout';
@@ -11,7 +11,7 @@ interface Row {
     title: string;
     serviceOn: string;
     covered: string[];
-    songs: { title: string; key: string | null; color: string }[];
+    songs: { title: string; key: string | null; color: string; click: boolean }[];
 }
 
 export default function SetlistsIndex({
@@ -63,10 +63,7 @@ function Group({ title, rows, highlight }: { title: string; rows: Row[]; highlig
             <h2 className="mb-3 text-xs font-bold tracking-widest text-muted uppercase">{title}</h2>
             <div className="space-y-3">
                 {rows.map((row) => (
-                    <Card
-                        key={row.id}
-                        className={cn('flex flex-wrap items-center gap-4 p-4', highlight && 'border-primary/25')}
-                    >
+                    <Card key={row.id} className={cn('flex items-start gap-4 p-4', highlight && 'border-primary/25')}>
                         <div className="flex size-16 shrink-0 flex-col items-center justify-center rounded-2xl bg-panel-3">
                             <span className="text-[11px] font-bold text-primary-2 uppercase">
                                 {formatDate(row.serviceOn, { month: 'short' })}
@@ -75,52 +72,74 @@ function Group({ title, rows, highlight }: { title: string; rows: Row[]; highlig
                                 {formatDate(row.serviceOn, { day: 'numeric' })}
                             </span>
                         </div>
-                        <Link href={`/setlists/${row.id}`} className="min-w-0 flex-1">
-                            <p className="font-display text-lg font-semibold">{row.title}</p>
-                            <p className="text-xs text-muted">
-                                {formatDate(row.serviceOn, {
-                                    weekday: 'long',
-                                    year: 'numeric',
-                                    month: 'long',
-                                    day: 'numeric',
-                                })}
-                            </p>
-                            <div className="mt-2 flex flex-wrap gap-1.5">
+                        <div className="min-w-0 flex-1 space-y-2.5">
+                            <div className="flex items-start gap-3">
+                                <Link href={`/setlists/${row.id}`} className="min-w-0 flex-1 pointer-coarse:min-h-11">
+                                    <p className="font-display text-lg leading-tight font-semibold">{row.title}</p>
+                                    <p className="mt-0.5 text-xs text-muted">
+                                        {formatDate(row.serviceOn, {
+                                            weekday: 'long',
+                                            year: 'numeric',
+                                            month: 'long',
+                                            day: 'numeric',
+                                        })}
+                                    </p>
+                                </Link>
+                                <div className="flex shrink-0 items-center gap-1">
+                                    <Link href={`/setlists/${row.id}/play`}>
+                                        <Button size="sm" tone="live">
+                                            <Play className="size-3.5 fill-current" /> Play
+                                        </Button>
+                                    </Link>
+                                    <Link
+                                        href={`/setlists/${row.id}`}
+                                        className="flex items-center justify-center rounded-lg p-2 text-muted hover:bg-tint/5 pointer-coarse:size-11"
+                                        aria-label={`Open ${row.title}`}
+                                    >
+                                        <ChevronRight className="size-4" />
+                                    </Link>
+                                </div>
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
                                 {row.songs.map((song, index) => (
                                     <span
                                         key={index}
-                                        className="flex items-center gap-1.5 rounded-md bg-white/5 px-2 py-0.5 text-xs"
+                                        className="flex items-center gap-1.5 rounded-md bg-tint/5 px-2 py-0.5 text-xs whitespace-nowrap"
                                     >
-                                        <span
-                                            className="size-2 rounded-full"
-                                            style={{ background: songColor(song.color) }}
-                                        />
+                                        {song.click ? (
+                                            <Metronome
+                                                className="size-3 shrink-0 text-muted"
+                                                aria-label="Click track"
+                                            />
+                                        ) : (
+                                            <span
+                                                className="size-2 shrink-0 rounded-full"
+                                                style={{ background: songColor(song.color) }}
+                                            />
+                                        )}
                                         {song.title}
                                         {song.key ? <span className="text-dim">· {song.key}</span> : null}
                                     </span>
                                 ))}
                                 {row.songs.length === 0 ? <span className="text-xs text-dim">No songs yet</span> : null}
                             </div>
-                        </Link>
-                        <div className="flex flex-wrap items-center gap-2">
-                            {row.covered.map((key) => (
-                                <span
-                                    key={key}
-                                    className="flex items-center gap-1 rounded-lg bg-gold/15 px-2 py-1 text-xs font-bold text-gold"
-                                    title={`${instrument(key).label} on track`}
-                                >
-                                    <InstrumentIcon name={key} className="size-3.5" colored={false} />
-                                    {instrument(key).short}
-                                </span>
-                            ))}
-                            <Link href={`/setlists/${row.id}/play`}>
-                                <Button size="sm" tone="live">
-                                    <Play className="size-3.5 fill-current" /> Play
-                                </Button>
-                            </Link>
-                            <Link href={`/setlists/${row.id}`} className="rounded-lg p-2 text-muted hover:bg-white/5">
-                                <ChevronRight className="size-4" />
-                            </Link>
+                            {row.covered.length > 0 ? (
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="mr-0.5 text-[11px] font-semibold tracking-wide text-dim uppercase">
+                                        On track
+                                    </span>
+                                    {row.covered.map((key) => (
+                                        <span
+                                            key={key}
+                                            className="flex items-center gap-1 rounded-md bg-gold/15 px-1.5 py-0.5 text-[11px] font-bold text-gold"
+                                            title={`${instrument(key).label} on track`}
+                                        >
+                                            <InstrumentIcon name={key} className="size-3" colored={false} />
+                                            {instrument(key).short}
+                                        </span>
+                                    ))}
+                                </div>
+                            ) : null}
                         </div>
                     </Card>
                 ))}

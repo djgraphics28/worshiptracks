@@ -1,11 +1,14 @@
-use laravel::model::{Faker, IntoCreate, create, factory, model};
+use laravel::model::{BelongsTo, Faker, IntoCreate, create, factory, model};
 use laravel::time::Timestamp;
 use serde_json::{Value, json};
+
+use super::{DELETE_SONGS, MANAGE_SONGS, Membership, Team, User};
 
 /// A song in the library. `sections` holds the timeline markers: `[{ "name": "Verse 1", "time": 12.5 }]`.
 #[model]
 pub struct Song {
     pub id: u64,
+    pub team_id: u64,
     pub title: String,
     pub artist: Option<String>,
     pub song_key: Option<String>,
@@ -16,9 +19,21 @@ pub struct Song {
     pub color: String,
     pub sections: Value,
     pub notes: Option<String>,
+    /// The chords and lyrics, as the team wrote them.
+    pub chart: Option<String>,
+    /// When the chart's lines are sung: `[{ "line": "amazing grace", "time": 12.5 }]`.
+    pub chart_timing: Option<Value>,
     pub created_by: Option<u64>,
+    /// The song this is someone's own version of.
+    pub based_on: Option<u64>,
+    /// Marks a song a member made in the studio, shown after the title: "Sarah's version" of a
+    /// library song, or "Sarah's song" for one started from scratch.
+    pub version_name: Option<String>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+
+    #[belongs_to]
+    pub team: BelongsTo<Team>,
 }
 
 /// One stem of a song: the drums, the bass, the click…
@@ -41,6 +56,16 @@ pub struct Track {
     pub position: u32,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+}
+
+/// The disk every song's audio is kept on: storage/app/private, or on Laravel Cloud the Object
+/// Storage bucket attached as `songs` (see `config/filesystems.rs`). It is private: members play
+/// the files through [`audio_url`], which checks that the song is their team's.
+pub const SONG_DISK: &str = "songs";
+
+/// Where the browser plays a file kept at `path` on the song disk.
+pub fn audio_url(path: &str) -> String {
+    format!("/audio/{path}")
 }
 
 pub const SONG_COLORS: &[&str] = &["violet", "amber", "sky", "emerald", "rose", "orange", "teal", "indigo"];
@@ -156,7 +181,42 @@ impl Song {
             "sections": self.sections,
             "instruments": tracks.iter().map(|track| track.instrument.as_str()).collect::<Vec<_>>(),
             "trackCount": tracks.len(),
+            "versionName": self.version_name,
+            "basedOn": self.based_on,
         })
+    }
+
+    /// The chord chart pages show while the song plays, or null when it has none.
+    pub fn chart_summary(&self) -> Value {
+        match &self.chart {
+            Some(text) => json!({
+                "text": text,
+                "timing": self.chart_timing.clone().filter(Value::is_array).unwrap_or_else(|| json!([])),
+            }),
+            None => Value::Null,
+        }
+    }
+
+    /// Whoever manages the team's songs may change any of them; a member, the songs they made
+    /// in the studio.
+    pub fn can_be_managed_by(&self, membership: &Membership) -> bool {
+        self.team_id == membership.team.id && (membership.can(MANAGE_SONGS) || self.is_own(membership))
+    }
+
+    /// Deleting is a permission of its own, so a team can let people edit songs but not lose them.
+    pub fn can_be_deleted_by(&self, membership: &Membership) -> bool {
+        self.team_id == membership.team.id && (membership.can(DELETE_SONGS) || self.is_own(membership))
+    }
+
+    /// A member's own version, or their own song started in the Studio.
+    fn is_own(&self, membership: &Membership) -> bool {
+        self.version_name.is_some() && self.created_by == Some(membership.user.id)
+    }
+
+    /// A member's own song made from this one or from scratch, named like "Sarah's version".
+    pub fn owner_label(user: &User, kind: &str) -> String {
+        let first_name = user.name.split_whitespace().next().unwrap_or(&user.name);
+        format!("{first_name}'s {kind}")
     }
 }
 
@@ -166,6 +226,7 @@ pub struct SongFactory;
 impl SongFactory {
     fn definition(fake: &mut Faker) -> impl IntoCreate<Song> {
         create!(Song {
+            team: Team::factory(),
             title: fake.words(3),
             artist: None::<String>,
             song_key: "G",
@@ -182,6 +243,16 @@ impl Song {
         summary["key"] = json!(self.key_in(semitones));
         summary["bpm"] = json!(self.bpm_at(tempo));
         summary
+    }
+
+    /// The beats in a bar: the top of the time signature, like the 3 of "3/4".
+    pub fn beats_per_bar(&self) -> usize {
+        self.time_signature
+            .split('/')
+            .next()
+            .and_then(|top| top.trim().parse().ok())
+            .filter(|beats| (1..=12).contains(beats))
+            .unwrap_or(4)
     }
 
     pub fn bpm_at(&self, tempo: i32) -> Option<u32> {

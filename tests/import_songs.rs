@@ -1,10 +1,13 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use app::models::{ADMIN, Song, Track, User};
+use app::models::{SONG_DISK, Song, Track};
 use laravel::model::create;
 use laravel::storage;
 use laravel::testing::prelude::*;
+
+mod support;
+use support::{band, leader};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
@@ -40,9 +43,9 @@ fn write_zip(path: &Path, files: &[&str]) {
 
 #[laravel::test]
 async fn songs_import_from_a_folder_of_song_folders(app: Application) -> laravel::Result<()> {
-    let disk = storage::fake("public")?;
-    let leader = create!(User::factory() { role: ADMIN }).await?;
-    create!(Song::factory() { title: "Grace Anthem" }).await?;
+    let disk = storage::fake(SONG_DISK)?;
+    let leader = leader().await?;
+    create!(Song::factory() { team_id: band().await?.id, title: "Grace Anthem" }).await?;
     let root = song_folders("import");
 
     app.command_args(["songs:import", root.to_str().unwrap()])
@@ -75,7 +78,8 @@ async fn songs_import_from_a_folder_of_song_folders(app: Application) -> laravel
 
 #[laravel::test]
 async fn a_dry_run_imports_nothing(app: Application) -> laravel::Result<()> {
-    let _disk = storage::fake("public")?;
+    let _disk = storage::fake(SONG_DISK)?;
+    band().await?;
     let root = song_folders("dry-run");
 
     app.command_args(["songs:import", root.to_str().unwrap(), "--dry-run"])
@@ -91,7 +95,8 @@ async fn a_dry_run_imports_nothing(app: Application) -> laravel::Result<()> {
 
 #[laravel::test]
 async fn songs_import_from_multitrack_zips(app: Application) -> laravel::Result<()> {
-    let _disk = storage::fake("public")?;
+    let _disk = storage::fake(SONG_DISK)?;
+    band().await?;
     let root = std::env::temp_dir().join(format!("worship-import-zips-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root)?;

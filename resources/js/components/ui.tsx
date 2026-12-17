@@ -27,10 +27,10 @@ export function Button({
                 size === 'md' && 'h-10 px-4 text-sm',
                 size === 'lg' && 'h-12 px-5 text-base',
                 tone === 'primary' && 'bg-primary text-white shadow-lg shadow-primary/25 hover:bg-primary-2',
-                tone === 'ghost' && 'text-muted hover:bg-white/5 hover:text-text',
-                tone === 'outline' && 'border border-line bg-panel-2 text-text hover:border-white/20 hover:bg-panel-3',
+                tone === 'ghost' && 'text-muted hover:bg-tint/5 hover:text-text',
+                tone === 'outline' && 'border border-line bg-panel-2 text-text hover:border-tint/20 hover:bg-panel-3',
                 tone === 'danger' && 'bg-danger/15 text-danger hover:bg-danger/25',
-                tone === 'live' && 'bg-live text-black hover:bg-green-400',
+                tone === 'live' && 'bg-live text-on-accent hover:brightness-110',
                 className,
             )}
         />
@@ -66,7 +66,7 @@ export function Field({
 }
 
 const inputClass =
-    'w-full rounded-xl border border-line bg-stage/60 px-3.5 py-2.5 text-sm text-text placeholder:text-dim outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/30';
+    'field-text w-full rounded-xl border border-line bg-stage/60 px-3.5 py-2.5 text-text placeholder:text-dim outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/30';
 
 export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) {
     return <input {...props} className={cn(inputClass, className)} />;
@@ -85,9 +85,10 @@ export function Badge({ children, color, className }: { children: ReactNode; col
         <span
             className={cn(
                 'inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-semibold',
+                color && 'ink',
                 className,
             )}
-            style={color ? { background: `${color}22`, color } : undefined}
+            style={color ? { background: `${color}22`, ['--ink' as string]: color } : undefined}
         >
             {children}
         </span>
@@ -115,30 +116,34 @@ export function Modal({
     }, [open, onClose]);
 
     if (!open) return null;
+    // A sheet from the bottom on phones, a card further up on bigger screens. Either way it fits the
+    // screen, and only its content scrolls, under a title that stays put.
     return (
         <div
-            className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 p-4 pt-[10vh] backdrop-blur-sm"
+            className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 pt-safe-10 backdrop-blur-sm light:bg-black/40 sm:items-start sm:px-safe-4 sm:pt-[max(10dvh,env(safe-area-inset-top))] sm:pb-safe-4"
             onMouseDown={onClose}
         >
             <div
                 className={cn(
-                    'w-full rounded-2xl border border-line bg-panel p-6 shadow-2xl',
-                    wide ? 'max-w-2xl' : 'max-w-md',
+                    'flex max-h-full w-full flex-col rounded-t-2xl border border-line bg-panel shadow-2xl sm:rounded-2xl',
+                    wide ? 'sm:max-w-2xl' : 'sm:max-w-md',
                 )}
                 onMouseDown={(event) => event.stopPropagation()}
             >
-                <div className="mb-5 flex items-center justify-between">
+                <div className="flex shrink-0 items-center justify-between gap-3 px-safe-5 pt-4 pb-3 sm:px-6 sm:pt-6 sm:pb-5">
                     <h2 className="font-display text-lg font-semibold">{title}</h2>
                     <button
                         type="button"
                         onClick={onClose}
-                        className="rounded-lg p-1.5 text-muted hover:bg-white/5 hover:text-text"
+                        className="-mr-1.5 flex items-center justify-center rounded-lg p-1.5 text-muted hover:bg-tint/5 hover:text-text"
                         aria-label="Close"
                     >
                         <X className="size-4" />
                     </button>
                 </div>
-                {children}
+                <div className="min-h-0 overflow-y-auto overscroll-contain px-safe-5 pb-safe-5 sm:px-6 sm:pb-6">
+                    {children}
+                </div>
             </div>
         </div>
     );

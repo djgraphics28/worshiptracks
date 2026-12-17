@@ -13,6 +13,7 @@ import {
     tempoName,
     transposeKey,
 } from '@/lib/keys';
+import { confirmDialog, deleteVisit } from '@/components/confirm-dialog';
 import { cn } from '@/lib/utils';
 import type { SongKey } from '@/types';
 
@@ -66,15 +67,15 @@ export function KeyPicker({ songId, songKey, bpm, semitones, tempo, keys, canMan
             { preserveScroll: true, preserveState: true, only: reloadOnly },
         );
 
-    const remove = (key: SongKey) => {
-        if (confirm(`Remove the prepared ${keyName(songKey, key.semitones)} at ${tempoName(bpm, key.tempo)}?`)) {
-            router.delete(`/songs/${songId}/keys/${key.id}`, {
-                preserveScroll: true,
-                preserveState: true,
-                only: reloadOnly,
-            });
-        }
-    };
+    const remove = (key: SongKey) =>
+        void confirmDialog({
+            title: `Remove the prepared ${keyName(songKey, key.semitones)} at ${tempoName(bpm, key.tempo)}?`,
+            message:
+                'The stems made for this key and tempo are deleted for everyone. You can prepare it again any time.',
+            confirmLabel: 'Remove key',
+            busyLabel: 'Removing…',
+            action: () => deleteVisit(`/songs/${songId}/keys/${key.id}`, { preserveState: true, only: reloadOnly }),
+        });
 
     return (
         <div ref={box} className="relative">
@@ -86,7 +87,7 @@ export function KeyPicker({ songId, songKey, bpm, semitones, tempo, keys, canMan
                 }}
                 className={cn(
                     'flex h-10 items-center gap-2 rounded-xl px-3 text-sm font-semibold transition',
-                    changed ? 'bg-gold text-black' : 'bg-primary/15 text-primary-2 hover:bg-primary/25',
+                    changed ? 'bg-gold text-on-accent' : 'bg-primary/15 text-primary-2 hover:bg-primary/25',
                 )}
                 title="Change the key or tempo"
             >
@@ -106,8 +107,8 @@ export function KeyPicker({ songId, songKey, bpm, semitones, tempo, keys, canMan
             </button>
 
             {open ? (
-                <div className="absolute top-12 left-0 z-30 w-80 rounded-2xl border border-line bg-panel-2 p-2 shadow-2xl">
-                    <div className="mb-2 rounded-xl bg-white/5 p-2">
+                <div className="absolute top-12 left-0 z-30 w-80 rounded-2xl border border-line bg-panel-2 p-2 shadow-2xl max-sm:fixed max-sm:inset-x-3 max-sm:top-auto max-sm:bottom-[max(0.75rem,env(safe-area-inset-bottom))] max-sm:z-50 max-sm:max-h-[80dvh] max-sm:w-auto max-sm:overflow-y-auto max-sm:overscroll-contain">
+                    <div className="mb-2 rounded-xl bg-tint/5 p-2">
                         <div className="flex items-center gap-2">
                             <Gauge className="size-4 text-muted" />
                             <span className="text-xs font-semibold text-muted">Tempo</span>
@@ -116,7 +117,7 @@ export function KeyPicker({ songId, songKey, bpm, semitones, tempo, keys, canMan
                                     type="button"
                                     onClick={() => setDraftTempo((value) => stepTempo(bpm, value, -1))}
                                     disabled={draftTempo <= SLOWEST_TEMPO}
-                                    className="rounded-md bg-white/5 p-1.5 hover:bg-white/10 disabled:opacity-30"
+                                    className="rounded-md bg-tint/5 p-1.5 hover:bg-tint/10 disabled:opacity-30"
                                     aria-label="Slower"
                                     title="Slower"
                                 >
@@ -134,7 +135,7 @@ export function KeyPicker({ songId, songKey, bpm, semitones, tempo, keys, canMan
                                     type="button"
                                     onClick={() => setDraftTempo((value) => stepTempo(bpm, value, 1))}
                                     disabled={draftTempo >= FASTEST_TEMPO}
-                                    className="rounded-md bg-white/5 p-1.5 hover:bg-white/10 disabled:opacity-30"
+                                    className="rounded-md bg-tint/5 p-1.5 hover:bg-tint/10 disabled:opacity-30"
                                     aria-label="Faster"
                                     title="Faster"
                                 >
@@ -151,7 +152,7 @@ export function KeyPicker({ songId, songKey, bpm, semitones, tempo, keys, canMan
                                             key={value}
                                             type="button"
                                             onClick={() => setDraftTempo(value)}
-                                            className="rounded-md bg-white/5 px-2 py-0.5 text-[11px] font-semibold text-muted hover:bg-white/10 hover:text-text"
+                                            className="rounded-md bg-tint/5 px-2 py-0.5 text-[11px] font-semibold text-muted hover:bg-tint/10 hover:text-text"
                                         >
                                             {value === ORIGINAL_TEMPO
                                                 ? `Original ${tempoName(bpm, value)}`
@@ -191,7 +192,7 @@ export function KeyPicker({ songId, songKey, bpm, semitones, tempo, keys, canMan
                                     key={shift}
                                     className={cn(
                                         'flex items-center gap-2 rounded-lg px-2 py-1.5',
-                                        current ? 'bg-primary/20' : 'hover:bg-white/5',
+                                        current ? 'bg-primary/20' : 'hover:bg-tint/5',
                                     )}
                                 >
                                     <button
@@ -262,7 +263,7 @@ function KeyStatus({
             <button
                 type="button"
                 onClick={onRemove}
-                className="rounded p-1 text-dim hover:bg-white/5 hover:text-danger"
+                className="rounded p-1 text-dim hover:bg-tint/5 hover:text-danger"
                 title="Remove this key"
                 aria-label="Remove this key"
             >
@@ -281,7 +282,7 @@ function KeyStatus({
                 <button
                     type="button"
                     onClick={onPrepare}
-                    className="flex items-center gap-1 rounded-md bg-white/5 px-2 py-1 text-[11px] font-semibold text-muted hover:bg-white/10 hover:text-text"
+                    className="flex items-center gap-1 rounded-md bg-tint/5 px-2 py-1 text-[11px] font-semibold text-muted hover:bg-tint/10 hover:text-text"
                 >
                     <Plus className="size-3" /> {status === 'failed' ? 'Retry' : 'Prepare'}
                 </button>

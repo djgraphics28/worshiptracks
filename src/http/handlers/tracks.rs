@@ -4,7 +4,7 @@ use laravel::prelude::*;
 use laravel::storage;
 use laravel::validation::invalid;
 
-use crate::models::{INSTRUMENTS, Song, SongKey, Track, default_volume, guess_instrument};
+use crate::models::{INSTRUMENTS, SONG_DISK, Song, SongKey, Track, audio_url, default_volume, guess_instrument};
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -13,6 +13,9 @@ pub struct StemUpload {
     file: UploadedFile,
     #[validate(max_length(20))]
     instrument: Option<String>,
+    /// Where the stem goes in the song, for stems uploaded several at a time; the end otherwise.
+    #[validate(max_value(999))]
+    position: Option<u32>,
 }
 
 #[laravel::input]
@@ -28,7 +31,7 @@ pub struct StemForm {
     pan: i32,
 }
 
-/// Uploads one stem. The page sends a song's stems one by one so each shows its own progress.
+/// Uploads one stem. The page sends each stem in its own request so each shows its own progress.
 pub async fn store(song: Song, Valid(upload): Valid<StemUpload>) -> laravel::Result<Redirect> {
     let file = &upload.file;
     let client_name = file.client_name().to_owned();
@@ -43,9 +46,12 @@ pub async fn store(song: Song, Valid(upload): Valid<StemUpload>) -> laravel::Res
     };
 
     SongKey::forget_song(song.id).await?;
-    let path = file.store(format!("songs/{}", song.id)).disk("public").await?;
-    let url = public_path(&storage::disk("public")?.url(&path).await?);
-    let position = Track::query().filter(Track::song_id.eq(song.id)).count().await? as u32;
+    let path = file.store(format!("songs/{}", song.id)).disk(SONG_DISK).await?;
+    let url = audio_url(&path);
+    let position = match upload.position {
+        Some(position) => position,
+        None => Track::query().filter(Track::song_id.eq(song.id)).count().await? as u32,
+    };
 
     create!(Track {
         song_id: song.id,
@@ -83,7 +89,7 @@ pub async fn update(song: Song, mut track: Track, Valid(form): Valid<StemForm>) 
 pub async fn destroy(song: Song, track: Track) -> laravel::Result<Redirect> {
     ensure_belongs(&song, &track)?;
     SongKey::forget_song(song.id).await?;
-    storage::disk("public")?.delete(&track.path).await?;
+    storage::disk(SONG_DISK)?.delete(&track.path).await?;
     let name = track.name.clone();
     track.delete().await?;
 
@@ -95,10 +101,4 @@ fn ensure_belongs(song: &Song, track: &Track) -> laravel::Result<()> {
         return Err(laravel::abort(404));
     }
     Ok(())
-}
-
-/// Keeps stem links relative, so the player works on whatever address the team opens it from...
-pub(crate) fn public_path(url: &str) -> String {
-    url.find("/storage/")
-        .map_or_else(|| url.to_owned(), |start| url[start..].to_owned())
 }

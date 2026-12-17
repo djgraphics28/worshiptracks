@@ -73,7 +73,7 @@ export function TrackLanes({
                                     aria-label={`${track.name} volume`}
                                     title="Volume · double-click to reset"
                                 />
-                                <div className="mt-1 h-1 overflow-hidden rounded-full bg-black/50">
+                                <div className="mt-1 h-1 overflow-hidden rounded-full bg-black/50 light:bg-tint/10">
                                     <div
                                         ref={meterRef(track.id)}
                                         className="h-full rounded-full"
@@ -114,7 +114,7 @@ export function TrackLanes({
                             {sections.map((section, index) => (
                                 <div
                                     key={index}
-                                    className="pointer-events-none absolute inset-y-0 w-px bg-white/15"
+                                    className="pointer-events-none absolute inset-y-0 w-px bg-tint/15"
                                     style={{ left: `${duration > 0 ? (section.time / duration) * 100 : 0}%` }}
                                 />
                             ))}
@@ -146,8 +146,8 @@ function LaneButton({
                 active
                     ? tone === 'mute'
                         ? 'bg-danger text-white'
-                        : 'bg-gold text-black'
-                    : 'bg-white/5 text-muted hover:bg-white/10',
+                        : 'bg-gold text-on-accent'
+                    : 'bg-tint/5 text-muted hover:bg-tint/10',
             )}
             title={tone === 'mute' ? 'Mute' : 'Solo'}
         >

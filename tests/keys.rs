@@ -1,7 +1,8 @@
 use std::io;
 
 use app::models::{
-    ADMIN, FAILED, ORIGINAL_TEMPO, PREPARING, READY, Setlist, SetlistSong, Song, SongKey, Track, TrackRender, User,
+    FAILED, ORIGINAL_TEMPO, PREPARING, READY, SONG_DISK, Setlist, SetlistSong, Song, SongKey, Track, TrackRender,
+    audio_url,
 };
 use app::transpose;
 use laravel::model::create;
@@ -9,13 +10,12 @@ use laravel::process::{self, Invocation};
 use laravel::storage;
 use laravel::testing::prelude::*;
 
-async fn leader() -> laravel::Result<User> {
-    create!(User::factory() { role: ADMIN }).await
-}
+mod support;
+use support::{band, leader, musician};
 
 async fn song_with_click_and_drums() -> laravel::Result<(Song, Track, Track)> {
-    let song = create!(Song::factory() { song_key: "Ab" }).await?;
-    let disk = storage::disk("public")?;
+    let song = create!(Song::factory() { team_id: band().await?.id, song_key: "Ab" }).await?;
+    let disk = storage::disk(SONG_DISK)?;
     let mut stems = Vec::new();
     for (position, (name, instrument)) in [("Click Track", "click"), ("Drums", "drums")].into_iter().enumerate() {
         let path = format!("songs/{}/{instrument}.wav", song.id);
@@ -25,7 +25,7 @@ async fn song_with_click_and_drums() -> laravel::Result<(Song, Track, Track)> {
                 song_id: song.id,
                 name,
                 instrument,
-                url: format!("/storage/{path}"),
+                url: audio_url(&path),
                 path,
                 size: 15u64,
                 volume: 80u32,
@@ -49,7 +49,7 @@ fn encode(invocation: &Invocation) -> process::FakeResult {
 
 #[laravel::test]
 async fn preparing_a_key_shifts_every_stem_except_the_click(app: Application) -> laravel::Result<()> {
-    let disk = storage::fake("public")?;
+    let disk = storage::fake(SONG_DISK)?;
     let processes = process::fake().with("afconvert -f m4af *", encode);
     let (song, click, drums) = song_with_click_and_drums().await?;
     let key = create!(SongKey {
@@ -84,7 +84,7 @@ async fn preparing_a_key_shifts_every_stem_except_the_click(app: Application) ->
 
 #[laravel::test]
 async fn a_slower_tempo_stretches_every_stem_and_keeps_the_click_in_its_key(app: Application) -> laravel::Result<()> {
-    let _disk = storage::fake("public")?;
+    let _disk = storage::fake(SONG_DISK)?;
     let processes = process::fake().with("afconvert -f m4af *", encode);
     let (song, click, drums) = song_with_click_and_drums().await?;
 
@@ -124,7 +124,7 @@ async fn a_slower_tempo_stretches_every_stem_and_keeps_the_click_in_its_key(app:
 
 #[laravel::test]
 async fn a_key_fails_with_a_clear_reason_when_rubber_band_is_missing(_app: Application) -> laravel::Result<()> {
-    let _disk = storage::fake("public")?;
+    let _disk = storage::fake(SONG_DISK)?;
     let _processes = process::fake().with(
         "rubberband *",
         process::result().failed_to_start(io::ErrorKind::NotFound),
@@ -149,11 +149,12 @@ async fn a_key_fails_with_a_clear_reason_when_rubber_band_is_missing(_app: Appli
 
 #[laravel::test]
 async fn a_setlist_remembers_each_songs_key_and_starts_preparing_it(app: Application) -> laravel::Result<()> {
-    let _disk = storage::fake("public")?;
+    let _disk = storage::fake(SONG_DISK)?;
     let _processes = process::fake().with("afconvert -f m4af *", encode);
     let user = leader().await?;
     let (song, _, _) = song_with_click_and_drums().await?;
     let setlist = create!(Setlist {
+        team_id: band().await?.id,
         title: "Sunday",
         service_on: laravel::time::today(),
         covered_instruments: json!([]),
@@ -181,7 +182,7 @@ async fn a_setlist_remembers_each_songs_key_and_starts_preparing_it(app: Applica
 
 #[laravel::test]
 async fn changing_a_songs_stems_forgets_its_prepared_keys(app: Application) -> laravel::Result<()> {
-    let _disk = storage::fake("public")?;
+    let _disk = storage::fake(SONG_DISK)?;
     let (song, click, _) = song_with_click_and_drums().await?;
     create!(SongKey {
         song_id: song.id,
@@ -202,9 +203,10 @@ async fn changing_a_songs_stems_forgets_its_prepared_keys(app: Application) -> l
 
 #[laravel::test]
 async fn members_cannot_prepare_keys(app: Application) -> laravel::Result<()> {
+    let _disk = storage::fake(SONG_DISK)?;
     let (song, _, _) = song_with_click_and_drums().await?;
     app.post(format!("/songs/{}/keys", song.id))
-        .acting_as(&create!(User::factory() {}).await?)
+        .acting_as(&musician().await?)
         .json(json!({ "semitones": 2, "tempo": 1000 }))
         .await
         .assert_forbidden();

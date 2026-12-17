@@ -11,8 +11,7 @@ use laravel::storage;
 use laravel::task;
 use laravel::time::ToSpan;
 
-use crate::http::handlers::tracks::public_path;
-use crate::models::{FAILED, READY, Song, SongKey, Track, TrackRender};
+use crate::models::{FAILED, READY, SONG_DISK, Song, SongKey, Track, TrackRender, audio_url};
 
 /// Stems pitch-shifted at the same time. Rubber Band's finer engine uses one core per stem.
 const AT_ONCE: usize = 4;
@@ -54,7 +53,7 @@ pub async fn prepare(key: SongKey) -> laravel::Result<()> {
 }
 
 async fn render(key: &SongKey, track: Track) -> laravel::Result<()> {
-    let disk = storage::disk("public")?;
+    let disk = storage::disk(SONG_DISK)?;
     let work = std::env::temp_dir().join(format!(
         "worshiptracks-key-{}-{}-{}-{}",
         key.id,
@@ -105,7 +104,7 @@ async fn render(key: &SongKey, track: Track) -> laravel::Result<()> {
         let size = bytes.len() as u64;
         let stored = format!("{}/{}.m4a", key.folder(), track.id);
         disk.put(&stored, bytes).await?;
-        let url = public_path(&disk.url(&stored).await?);
+        let url = audio_url(&stored);
 
         TrackRender::query()
             .filter(TrackRender::track_id.eq(track.id))

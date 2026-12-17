@@ -7,6 +7,7 @@
  */
 import { useSyncExternalStore } from 'react';
 import type { ChannelMix } from '@/components/player/channel-strip';
+import { CLICK_CHANNEL, CLICK_VERSION, clickAsSong, clickTiming, renderClick, type ClickTrack } from '@/lib/click';
 import { Multitrack } from '@/lib/multitrack';
 import type { SongSummary, Track } from '@/types';
 
@@ -23,6 +24,8 @@ export interface Session extends Settings {
     key: string;
     song: SongSummary;
     tracks: Track[];
+    /** The version loaded: semitones from the original key, and tempo in thousandths. */
+    version: { semitones: number; tempo: number };
     /** The page the song was started from, to go back to it from the bottom bar. */
     href: string;
     engine: Multitrack;
@@ -31,6 +34,10 @@ export interface Session extends Settings {
     progress: { loaded: number; total: number; error: string | null };
     peaks: Float32Array | null;
     onEnded: (() => void) | null;
+    /** A setlist's click track playing in place of a song: `song` then describes it. */
+    click: ClickTrack | null;
+    /** The setlist item playing, in service mode. */
+    entryId: number | null;
 }
 
 let session: Session | null = null;
@@ -47,6 +54,11 @@ function changed() {
 export function subscribe(listener: () => void) {
     listeners.add(listener);
     return () => listeners.delete(listener);
+}
+
+/** The song playing or loaded now, outside React. */
+export function current() {
+    return session;
 }
 
 export function useNowPlaying() {
@@ -83,14 +95,17 @@ export function playingElsewhere(key: string, href: string) {
 export function attach(
     song: SongSummary,
     tracks: Track[],
+    version: { semitones: number; tempo: number },
     href: string,
     settings: Settings,
     peaksOf: (engine: Multitrack) => Float32Array,
+    entryId: number | null = null,
 ) {
     const key = tracksKey(tracks);
     if (session?.key === key) {
         session.attached = true;
         session.href = href;
+        session.entryId = entryId;
         changed();
         return session;
     }
@@ -102,6 +117,7 @@ export function attach(
         key,
         song,
         tracks,
+        version,
         href,
         engine,
         attached: true,
@@ -109,6 +125,8 @@ export function attach(
         progress: { loaded: 0, total: tracks.length, error: null },
         peaks: null,
         onEnded: null,
+        click: null,
+        entryId,
     };
     engine.onEnded = () => {
         created.onEnded?.();
@@ -133,6 +151,57 @@ export function attach(
             created.progress = { ...created.progress, error: error.message };
             changed();
         });
+    return created;
+}
+
+/** The session key of a setlist's click track: a change to any setting makes a new click. */
+export function clickKey(click: ClickTrack, entryId: number | null) {
+    return `click:${entryId ?? ''}:${JSON.stringify(click)}`;
+}
+
+/**
+ * A setlist's click track, made on this device: ready at once, since there's nothing to download.
+ * One that plays until stopped loops its bars after the count-in.
+ */
+export function attachClick(click: ClickTrack, entryId: number | null, href: string, master: number) {
+    const key = clickKey(click, entryId);
+    if (session?.key === key) {
+        session.attached = true;
+        session.href = href;
+        changed();
+        return session;
+    }
+    close();
+
+    const engine = new Multitrack();
+    engine.setBuffer(CLICK_CHANNEL, renderClick(click));
+    const timing = clickTiming(click);
+    if (timing.loops) engine.setLoop({ start: timing.countIn, end: timing.end });
+    const created: Session = {
+        mix: {},
+        master,
+        split: false,
+        loopSection: null,
+        key,
+        song: clickAsSong(click, entryId),
+        tracks: [],
+        version: CLICK_VERSION,
+        href,
+        engine,
+        attached: true,
+        ready: true,
+        progress: { loaded: 1, total: 1, error: null },
+        peaks: null,
+        onEnded: null,
+        click,
+        entryId,
+    };
+    engine.onEnded = () => {
+        created.onEnded?.();
+        changed();
+    };
+    session = created;
+    changed();
     return created;
 }
 

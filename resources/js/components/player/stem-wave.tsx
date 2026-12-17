@@ -1,4 +1,5 @@
 import { useEffect, useRef, type MouseEvent } from 'react';
+import { inkFor, useTheme } from '@/lib/theme';
 import { cn } from '@/lib/utils';
 
 interface Props {
@@ -20,20 +21,22 @@ interface Props {
 export function StemWave({ peaks, color, vertical = false, dimmed = false, progressRef, onSeek, className }: Props) {
     const restRef = useRef<HTMLCanvasElement>(null);
     const playedRef = useRef<HTMLCanvasElement>(null);
+    const { light } = useTheme();
+    const ink = inkFor(color, light);
 
     useEffect(() => {
         const canvases = [restRef.current, playedRef.current];
         if (!peaks || canvases.some((canvas) => !canvas)) return;
         const draw = () => {
             canvases.forEach((canvas, index) => {
-                if (canvas) drawBars(canvas, peaks, index === 0 ? `${color}55` : color, vertical);
+                if (canvas) drawBars(canvas, peaks, index === 0 ? `${ink}55` : ink, vertical);
             });
         };
         draw();
         const observer = new ResizeObserver(draw);
         observer.observe(restRef.current as HTMLCanvasElement);
         return () => observer.disconnect();
-    }, [peaks, color, vertical]);
+    }, [peaks, ink, vertical]);
 
     const seek = (event: MouseEvent<HTMLDivElement>) => {
         const box = event.currentTarget.getBoundingClientRect();
@@ -46,7 +49,7 @@ export function StemWave({ peaks, color, vertical = false, dimmed = false, progr
             ref={progressRef}
             onClick={seek}
             className={cn(
-                'relative cursor-pointer overflow-hidden rounded-lg bg-black/40 transition-opacity',
+                'relative cursor-pointer overflow-hidden rounded-lg bg-black/40 transition-opacity light:bg-tint/5',
                 dimmed && 'opacity-40',
                 className,
             )}
@@ -74,7 +77,7 @@ export function StemWave({ peaks, color, vertical = false, dimmed = false, progr
                     />
                 </>
             ) : (
-                <div className="absolute inset-0 animate-pulse bg-white/[0.04]" />
+                <div className="absolute inset-0 animate-pulse bg-tint/[0.04]" />
             )}
         </div>
     );

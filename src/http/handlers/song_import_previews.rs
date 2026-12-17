@@ -5,7 +5,7 @@ use laravel::prelude::*;
 use serde_json::{Value, json};
 
 use crate::import::{NameParts, known_artists, pick_stems};
-use crate::models::Song;
+use crate::models::{Membership, Song};
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -26,8 +26,8 @@ pub struct PlannedSource {
 
 /// Shows how each chosen folder or zip will be imported, before anything is uploaded: its title,
 /// artist, key and tempo, and for a folder which of its files are stems, in upload order.
-pub async fn store(Valid(plan): Valid<ImportPlan>) -> laravel::Result<Json<Vec<Value>>> {
-    let library = Song::all().await?;
+pub async fn store(membership: Membership, Valid(plan): Valid<ImportPlan>) -> laravel::Result<Json<Vec<Value>>> {
+    let library = Song::query().filter(Song::team_id.eq(membership.team.id)).get().await?;
     let parsed: Vec<NameParts> = plan
         .sources
         .iter()

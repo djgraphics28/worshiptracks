@@ -1,5 +1,5 @@
 import { Link, usePage } from '@inertiajs/react';
-import { ArrowRight, CalendarDays, Drum, Layers, ListMusic, Play, Plus, UsersRound } from 'lucide-react';
+import { ArrowRight, CalendarDays, Drum, Headphones, Layers, ListMusic, Play, Plus, UsersRound } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { SongRow } from '@/components/song-row';
 import { Button, Card, EmptyState } from '@/components/ui';
@@ -13,10 +13,12 @@ interface Props {
     recent: SongSummary[];
     stats: { songs: number; stems: number; setlists: number; team: number };
     canManage: boolean;
+    /** Whether the user's role plans setlists. */
+    canPlan: boolean;
 }
 
-export default function Dashboard({ next, recent, stats, canManage }: Props) {
-    const { auth } = usePage<SharedProps>().props;
+export default function Dashboard({ next, recent, stats, canManage, canPlan }: Props) {
+    const { auth, live } = usePage<SharedProps>().props;
     const firstName = auth.user?.name.split(' ')[0] ?? 'friend';
 
     return (
@@ -25,6 +27,31 @@ export default function Dashboard({ next, recent, stats, canManage }: Props) {
                 <p className="text-sm font-semibold text-primary-2">Welcome, {firstName} 👋</p>
                 <h1 className="mt-1 font-display text-3xl font-bold tracking-tight sm:text-4xl">Ready for Sunday?</h1>
             </div>
+
+            {live && live.conductorId !== auth.user?.id ? (
+                <Link
+                    href="/live"
+                    className="mb-6 flex flex-wrap items-center gap-4 rounded-3xl border border-live/40 bg-live/10 p-5 transition hover:bg-live/15"
+                >
+                    <span className="flex size-12 items-center justify-center rounded-2xl bg-live text-on-accent">
+                        <Headphones className="size-6" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                        <span className="flex items-center gap-2 text-xs font-bold tracking-widest text-live uppercase">
+                            <span className="size-2 animate-pulse rounded-full bg-live" /> Live now
+                        </span>
+                        <span className="block font-display text-lg font-bold">
+                            {live.conductor ?? 'Your leader'} is leading{live.song ? ` “${live.song}”` : ''}
+                        </span>
+                        <span className="block text-sm text-muted">
+                            Join on your phone to hear the click and your own mix in step with the band.
+                        </span>
+                    </span>
+                    <span className="flex items-center gap-1 text-sm font-semibold text-live">
+                        Join <ArrowRight className="size-4" />
+                    </span>
+                </Link>
+            ) : null}
 
             {next ? (
                 <div className="relative mb-8 overflow-hidden rounded-3xl border border-primary/30 bg-gradient-to-br from-primary/25 via-panel to-panel p-6 sm:p-8">
@@ -64,13 +91,13 @@ export default function Dashboard({ next, recent, stats, canManage }: Props) {
                             </Link>
                             <Link href={`/setlists/${next.id}`}>
                                 <Button size="lg" tone="outline">
-                                    Edit setlist
+                                    {canPlan ? 'Edit setlist' : 'Open setlist'}
                                 </Button>
                             </Link>
                         </div>
                     </div>
                     {next.songs.length > 0 ? (
-                        <div className="relative mt-6 rounded-2xl bg-black/30 p-2">
+                        <div className="relative mt-6 rounded-2xl bg-black/30 p-2 light:bg-tint/[0.03]">
                             {next.songs.map((song, index) => (
                                 <SongRow key={`${song.id}-${index}`} song={song} index={index} covered={next.covered} />
                             ))}
@@ -80,7 +107,7 @@ export default function Dashboard({ next, recent, stats, canManage }: Props) {
             ) : (
                 <div className="mb-8">
                     <EmptyState icon={<CalendarDays className="size-10" />} title="No upcoming setlist">
-                        {canManage ? (
+                        {canPlan ? (
                             <Link href="/setlists" className="font-semibold text-primary-2">
                                 Plan Sunday's songs →
                             </Link>
@@ -107,7 +134,10 @@ export default function Dashboard({ next, recent, stats, canManage }: Props) {
                 <Card className="p-5">
                     <div className="mb-3 flex items-center justify-between">
                         <h3 className="font-display text-lg font-semibold">Recently updated</h3>
-                        <Link href="/songs" className="flex items-center gap-1 text-sm font-semibold text-primary-2">
+                        <Link
+                            href="/songs"
+                            className="flex items-center gap-1 text-sm font-semibold text-primary-2 pointer-coarse:-my-2 pointer-coarse:min-h-11"
+                        >
                             Library <ArrowRight className="size-4" />
                         </Link>
                     </div>
@@ -123,7 +153,10 @@ export default function Dashboard({ next, recent, stats, canManage }: Props) {
                         <Step n={1} title="Upload the stems">
                             Each song gets its multitrack stems: click, guide, drums, bass, keys, pads…{' '}
                             {canManage ? (
-                                <Link href="/songs" className="font-semibold text-primary-2">
+                                <Link
+                                    href="/songs"
+                                    className="font-semibold whitespace-nowrap text-primary-2 pointer-coarse:py-3.5"
+                                >
                                     Add a song
                                 </Link>
                             ) : null}
@@ -154,8 +187,8 @@ function Stat({ icon, label, value, color }: { icon: ReactNode; label: string; v
     return (
         <Card className="flex items-center gap-3 p-4">
             <span
-                className="flex size-11 items-center justify-center rounded-xl"
-                style={{ background: `${color}22`, color }}
+                className="ink flex size-11 items-center justify-center rounded-xl"
+                style={{ background: `${color}22`, ['--ink' as string]: color }}
             >
                 {icon}
             </span>
